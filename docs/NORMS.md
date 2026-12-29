@@ -25,6 +25,9 @@ Architecture, structure, MEP, fire safety, accessibility. Each is a role file: s
 | International | ISO 19650, buildingSMART IDS, IFC validation | Free standards and formats first |
 | Other countries | Eurocodes, IBC and others | Only when a customer needs one, and only with a licence for the text |
 
+## Revalidation from the internet (2026-12-29)
+The norms were not revalidated. One spot check on СП РК 3.02-101-2012 (residential) found no source confirming its status in 2026. The register cites a "Астана 2026" official edition; confirm it in the official catalogue. Revalidating means a person or a licensed database checking each document's status, edition and amendments, then each quoted clause.
+
 ## Open questions that block relying on it
 - Licence to store norm text, show it, and send it to an AI provider. Ask the publisher (the register's source is the ЕГФНТД catalogue).
 - The register is `review_status: draft`, snapshot 2024-07: editions may be out of date.
