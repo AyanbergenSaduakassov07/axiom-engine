@@ -1,6 +1,10 @@
+import '@fontsource-variable/geist'
+import '@fontsource-variable/geist-mono'
 import { useCallback, useEffect, useState } from 'react'
 import { get, request, type Element, type Model, type Project, type Proposal } from './api'
+import Harness from './Harness'
 import Plan from './Plan'
+import Viewport, { type Nav, type View } from './Viewport'
 
 type Summary = { id: string; name: string }
 
@@ -13,6 +17,28 @@ export default function App() {
   const [name, setName] = useState('')
   const [showAfter, setShowAfter] = useState(true)
   const [pinned, setPinned] = useState('')
+  const [view, setView] = useState<View>('iso')
+  const [plan, setPlan] = useState(false)
+  const [fit, setFit] = useState(0)
+  const [nav, setNav] = useState<Nav>(() => (localStorage.getItem('axiom-nav') as Nav) ?? 'cad')
+  const [hidden, setHidden] = useState(new Set<string>())
+  const [picked, setPicked] = useState('')
+
+  useEffect(() => {
+    // view keys as in Blender (1 front, 3 right, 7 top); F fits, Esc clears the selection
+    const keys = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest('input, textarea, select') || e.metaKey || e.ctrlKey) return
+      const next = ({ '1': 'front', '3': 'right', '7': 'top', '0': 'iso' } as const)[e.key as '1']
+      if (next) {
+        setPlan(false)
+        setView(next)
+      }
+      if (e.key === 'f') setFit((n) => n + 1)
+      if (e.key === 'Escape') setPicked('')
+    }
+    addEventListener('keydown', keys)
+    return () => removeEventListener('keydown', keys)
+  }, [])
 
   const refresh = useCallback(async () => {
     const list = await get<Summary[]>('/projects')
@@ -54,21 +80,28 @@ export default function App() {
     URL.revokeObjectURL(link.href)
   }
 
+  const preview = waiting && showAfter
+  const shown = preview ? waiting.result : (project?.model ?? { elements: {} })
+  const elements = Object.entries(shown.elements)
+  const selection = shown.elements[picked]
+  const toggle = (type: string) => setHidden((h) => new Set(h.has(type) ? [...h].filter((t) => t !== type) : [...h, type]))
+
   return (
     <div className="app">
-      <header>
+      <header className="titlebar">
+        <svg viewBox="0 0 64 64" width="22" height="22" aria-hidden="true">
+          <path d="M32 6 54.5 19 32 32 9.5 19Z" fill="#ff5b1f" />
+          <path d="M9.5 19 32 32v26L9.5 45Z" fill="#eceae4" />
+          <path d="M32 32 54.5 19v26L32 58Z" fill="#8a8c86" />
+        </svg>
         <strong>Axiom Agents</strong>
-        <label>
-          Project{' '}
-          <select value={project?.id ?? ''} onChange={(e) => setSelected(e.target.value)}>
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        {project && <span>revision {project.head}</span>}
+        <select aria-label="Project" value={project?.id ?? ''} onChange={(e) => setSelected(e.target.value)}>
+          {projects.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
         <form
           onSubmit={(e) => {
             e.preventDefault()
@@ -80,31 +113,76 @@ export default function App() {
           }}
         >
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="New project name" aria-label="New project name" required maxLength={80} />
-          <button>New project</button>
+          <button>New</button>
         </form>
       </header>
 
-      <nav aria-label="History">
-        <h2>History</h2>
-        <ol>
+      <div className="ribbon" role="toolbar" aria-label="Tools">
+        <div role="group" aria-label="View">
+          {(['iso', 'top', 'front', 'right'] as const).map((v) => (
+            <button key={v} aria-pressed={!plan && view === v} onClick={() => (setPlan(false), setView(v), setFit((n) => n + 1))}>
+              {{ iso: '3D', top: 'Top', front: 'Front', right: 'Right' }[v]}
+            </button>
+          ))}
+          <button aria-pressed={plan} onClick={() => setPlan(true)}>
+            Plan
+          </button>
+          <button onClick={() => setFit((n) => n + 1)}>Zoom extents</button>
+        </div>
+        <div role="group" aria-label="Visibility">
+          {['wall', 'door', 'window', 'slab', 'roof', 'space'].map((type) => (
+            <button key={type} aria-pressed={!hidden.has(type)} onClick={() => toggle(type)}>
+              {type}s
+            </button>
+          ))}
+        </div>
+        <div role="group" aria-label="File">
+          <button disabled={!project?.head} onClick={() => run(() => request(`/projects/${project!.id}/undo`, { head: project!.head }))}>
+            Undo
+          </button>
+          <button disabled={!project?.head} onClick={() => run(download)}>
+            Export IFC
+          </button>
+        </div>
+      </div>
+
+      <nav aria-label="Project browser">
+        <div className="panel-title">Project browser</div>
+        <ul className="tree">
+          {elements
+            .filter(([, el]) => el.type === 'level')
+            .map(([level, info]) => (
+              <li key={level}>
+                <details open>
+                  <summary>{info.name ?? level}</summary>
+                  <ul>
+                    {elements
+                      .filter(([, el]) => (el.level ?? shown.elements[el.wall ?? '']?.level) === level)
+                      .map(([id, el]) => (
+                        <li key={id}>
+                          <button aria-current={id === picked} onClick={() => setPicked(id)}>
+                            <span className="kind">{el.type}</span> {el.name ?? id}
+                          </button>
+                        </li>
+                      ))}
+                  </ul>
+                </details>
+              </li>
+            ))}
+        </ul>
+        <div className="panel-title">History</div>
+        <ol className="history">
           {project?.revisions.map((r) => (
-            <li key={r.number} aria-current={r.number === project.head}>
-              <strong>Rev {r.number}</strong>
-              <span>{r.note}</span>
+            <li key={r.number} aria-current={r.number === project.head} title={r.note}>
+              <strong>Rev {r.number}</strong> <span>{r.note}</span>
             </li>
           ))}
         </ol>
-        <button disabled={!project?.head} onClick={() => run(() => request(`/projects/${project!.id}/undo`, { head: project!.head }))}>
-          Undo last change
-        </button>
-        <button disabled={!project?.head} onClick={() => run(download)}>
-          Download IFC
-        </button>
       </nav>
 
       <main>
         {waiting && (
-          <div role="group" aria-label="Before or after">
+          <div className="compare" role="group" aria-label="Before or after">
             <button aria-pressed={!showAfter} onClick={() => setShowAfter(false)}>
               Before
             </button>
@@ -113,17 +191,16 @@ export default function App() {
             </button>
           </div>
         )}
-        {!project && <p className="empty">Create a project to start.</p>}
-        {project &&
-          (waiting && showAfter ? (
-            <Plan model={waiting.result} before={project.model} diff={waiting.diff} />
-          ) : (
-            <Plan model={project.model} />
-          ))}
-        <p className="legend">+ added · ~ changed (dashed) · × removed (dotted)</p>
+        {plan ? (
+          <div className="sheet">
+            <Plan model={shown} before={project?.model} diff={preview ? waiting.diff : undefined} />
+          </div>
+        ) : (
+          <Viewport model={shown} before={project?.model} diff={preview ? waiting.diff : undefined} view={view} fit={fit} nav={nav} hidden={hidden} selected={picked} onSelect={setPicked} />
+        )}
       </main>
 
-      <aside aria-live="polite">
+      <aside>
         {error && <p role="alert">{error}</p>}
         {waiting ? (
           <>
@@ -135,19 +212,47 @@ export default function App() {
             )}
           </>
         ) : (
-          <>
-            <h2>No change waiting</h2>
-            <p>Ask your agent for a change, for example:</p>
-            <blockquote>Build a two-room house with one door and two windows.</blockquote>
-          </>
+          <section>
+            <div className="panel-title">Properties</div>
+            {selection ? (
+              <dl>
+                <dt>id</dt>
+                <dd>{picked}</dd>
+                {Object.entries(selection).map(([key, value]) => (
+                  <div key={key}>
+                    <dt>{key}</dt>
+                    <dd>{typeof value === 'object' ? JSON.stringify(value) : String(value)}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : (
+              <p className="muted">Select an element in the view or the project browser.</p>
+            )}
+          </section>
         )}
-        {project?.proposals[0]?.state === 'STALE' && <p>The last proposal is out of date. Ask your agent to redo it.</p>}
-        <details>
-          <summary>Connect your agent</summary>
-          <p>Run this once in your terminal:</p>
-          <code>{command}</code>
-        </details>
+        <Harness projectId={project?.id ?? ''} command={command} />
       </aside>
+
+      <footer className="statusbar">
+        <span>{project ? `Revision ${project.head}` : 'No project'}</span>
+        <span>{waiting ? 'Proposal waiting for review' : 'No change waiting'}</span>
+        <span>{elements.length} elements</span>
+        <span>Units: m</span>
+        <span className="hint">1 front · 3 right · 7 top · 0 3D · F fit · Esc deselect</span>
+        <label>
+          Mouse{' '}
+          <select
+            value={nav}
+            onChange={(e) => {
+              setNav(e.target.value as Nav)
+              localStorage.setItem('axiom-nav', e.target.value)
+            }}
+          >
+            <option value="cad">Revit / AutoCAD</option>
+            <option value="blender">Blender</option>
+          </select>
+        </label>
+      </footer>
     </div>
   )
 }

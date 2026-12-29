@@ -9,6 +9,8 @@ export type Element = {
   offset?: number
   width?: number
   thickness?: number
+  height?: number
+  sill?: number
   name?: string
 }
 export type Model = { elements: Record<string, Element> }

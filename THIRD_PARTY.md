@@ -17,3 +17,5 @@ Direct dependencies only. Direct licences are not all verified against pinned pa
 | uvicorn | BSD-3-Clause | server |
 | NumPy | BSD-3-Clause | server |
 | Axiom BIM `authoring.py` (commit ff60198) | ours, Apache-2.0 | `server/app/authoring.py` |
+| three, @types/three | MIT | web |
+| Geist and Geist Mono (@fontsource-variable) | OFL-1.1 | web, bundled fonts |

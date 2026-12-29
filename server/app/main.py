@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app.config import data_dir
+from app.runner import AgentRun
 from app.store import Refused, Store
 
 WEB = Path(__file__).resolve().parents[2] / "web" / "dist"
@@ -27,6 +28,11 @@ class Approval(BaseModel):
 
 class Undo(BaseModel):
     head: int
+
+
+class Prompt(BaseModel):
+    project_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    prompt: str = Field(min_length=1, max_length=4000)
 
 
 def create_app(store: Store, token: str) -> FastAPI:
@@ -75,6 +81,26 @@ def create_app(store: Store, token: str) -> FastAPI:
     @api.post("/proposals/{proposal_id}/reject")
     def reject(proposal_id: str, user: Human) -> dict:
         return store.reject(proposal_id, user)
+
+    agent = AgentRun(store.path.parent)
+
+    @api.get("/agent")
+    def agent_state() -> dict:
+        return agent.state()
+
+    @api.post("/agent")
+    def agent_start(body: Prompt) -> dict:
+        store.project(body.project_id)
+        try:
+            agent.start(body.project_id, body.prompt)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return agent.state()
+
+    @api.post("/agent/cancel")
+    def agent_cancel() -> dict:
+        agent.cancel()
+        return agent.state()
 
     app = FastAPI(title="Axiom Agents", docs_url=None, redoc_url=None)
     app.include_router(api)
