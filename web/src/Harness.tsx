@@ -5,7 +5,7 @@ import Quota from './Quota'
 import { waitsFor } from './waits'
 import SwarmPlan, { type Task } from './SwarmPlan'
 
-type Line = { kind: string; text: string }
+type Line = { kind: string; text: string; partial?: boolean }
 type Model = { id: string; label: string; efforts: string[]; context: number | null }
 type Provider = { id: string; installed: boolean; models: Model[]; note: string }
 type Info = { model?: string; effort?: string; context_used?: number; context_window?: number | null; limit?: { status?: string; rateLimitType?: string; resetsAt?: number; utilization?: number } }
@@ -43,14 +43,15 @@ export default function Harness({ projectId, connect, selection, children }: Pro
   useEffect(() => {
     const poll = () => get<State>('/agent').then(setState).catch((e: Error) => setError(e.message))
     poll()
-    const timer = setInterval(poll, 1000)
+    const timer = setInterval(poll, state.running ? 300 : 1000) // faster while a reply is being written
     return () => clearInterval(timer)
-  }, [])
+  }, [state.running])
 
   const hasCard = Boolean(children)
+  const lastText = state.lines.at(-1)?.text
   useEffect(() => {
     log.current?.scrollTo(0, log.current.scrollHeight)
-  }, [state.lines.length, hasCard])
+  }, [state.lines.length, lastText, hasCard])
 
   const send = async (path: string, body: unknown) => {
     try {
@@ -242,7 +243,8 @@ export default function Harness({ projectId, connect, selection, children }: Pro
           </div>
         )}
         {state.lines.map((line, i) => (
-          <div key={i} className={`msg ${line.kind}`}>
+          // hidden from screen readers while it grows; the finished line is a new node and is read once
+          <div key={line.partial ? 'partial' : i} className={`msg ${line.kind}`} aria-hidden={line.partial}>
             {line.text}
           </div>
         ))}

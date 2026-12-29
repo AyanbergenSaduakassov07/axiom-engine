@@ -187,6 +187,7 @@ def command(
         ]  # fmt: skip
     return [
         shutil.which("claude") or "claude", "-p", "--output-format", "stream-json", "--verbose",
+        "--include-partial-messages",
         "--mcp-config", json.dumps({"mcpServers": {"axiom": mcp}}), "--strict-mcp-config",
         "--setting-sources", "",  # none of the user's own instructions or hooks
         "--tools", "", "--permission-mode", "dontAsk", "--model", model,
@@ -243,6 +244,18 @@ def parse(raw: str) -> list[tuple[str, str]]:
     elif kind in ("error", "turn.failed"):
         out.append(("error", str(event.get("message") or event.get("error"))))
     return out
+
+
+def delta_of(raw: str) -> str:
+    """The piece of reply text a line carries while it is still being written."""
+    try:
+        event = json.loads(raw)
+        if event.get("type") == "stream_event":  # Claude; Codex sends none
+            event = event["event"]["delta"]
+            return event["text"] if event["type"] == "text_delta" else ""
+        return str(event["text"]) if event.get("type") == "delta" else ""
+    except (json.JSONDecodeError, AttributeError, KeyError, TypeError):
+        return ""
 
 
 def usage_of(raw: str) -> dict[str, float]:

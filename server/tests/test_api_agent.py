@@ -3,11 +3,16 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import pytest
+
 from app.runner import AgentRun, Connection
 from app.store import Store
 
 
-def test_api_agent_proposes_through_the_axiom_tools_and_keeps_the_key_private(tmp_path):
+@pytest.mark.parametrize("sse", [False, True])
+def test_api_agent_proposes_through_the_axiom_tools_and_keeps_the_key_private(
+    tmp_path, sse
+):
     store = Store(tmp_path)
     pid = store.create_project("H")
     seen = []
@@ -27,10 +32,15 @@ def test_api_agent_proposes_through_the_axiom_tools_and_keeps_the_key_private(tm
         def do_POST(self):
             self.rfile.read(int(self.headers["Content-Length"]))
             seen.append(self.headers["Authorization"])
-            body = {"choices": [{"message": {"role": "assistant", **replies.pop(0)}}]}
+            message = {"role": "assistant", **replies.pop(0)}
+            choice = {"delta" if sse else "message": message, "finish_reason": "stop"}
+            body = json.dumps({"choices": [choice]})
             self.send_response(200)
+            if sse:
+                self.send_header("Content-Type", "text/event-stream")
+                body = f"data: {body}\n\ndata: [DONE]\n\n"
             self.end_headers()
-            self.wfile.write(json.dumps(body).encode())
+            self.wfile.write(body.encode())
 
         def log_message(self, *args):
             pass
