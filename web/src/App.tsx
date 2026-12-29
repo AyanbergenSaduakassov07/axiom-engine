@@ -1,11 +1,13 @@
 import '@fontsource-variable/geist'
 import '@fontsource-variable/geist-mono'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { get, request, type Project } from './api'
 import Card from './Card'
+import Dock from './Dock'
 import Harness from './Harness'
 import Icon, { type IconName } from './Icon'
 import Plan, { type Tool } from './Plan'
+import { useDock } from './useDock'
 import Viewport, { type Nav, type View } from './Viewport'
 
 type Summary = { id: string; name: string }
@@ -26,7 +28,10 @@ export default function App() {
   const [projects, setProjects] = useState<Summary[]>([])
   const [selected, setSelected] = useState('')
   const [project, setProject] = useState<Project>()
-  const [command, setCommand] = useState('')
+  const [connect, setConnect] = useState({ command: '', json: '' })
+  const dock = useDock()
+  const drawing = useRef(false)
+  const typed = useRef('')
   const [error, setError] = useState('')
   const [name, setName] = useState('')
   const [showAfter, setShowAfter] = useState(true)
@@ -62,8 +67,8 @@ export default function App() {
       .catch((e: Error) => setError(e.message))
 
   useEffect(() => {
-    get<{ command: string }>('/connect')
-      .then((c) => setCommand(c.command))
+    get<{ command: string; json: string }>('/connect')
+      .then(setConnect)
       .catch((e: Error) => setError(e.message))
   }, [])
 
@@ -83,15 +88,17 @@ export default function App() {
   const shown = preview ? waiting!.result : (project?.model ?? { elements: {} })
   const elements = Object.entries(shown.elements)
   const levels = elements.filter(([, el]) => el.type === 'level')
-  const level = levels.some(([id]) => id === activeLevel) ? activeLevel : (levels[0]?.[0] ?? '')
+  const level = levels.some(([id]) => id === activeLevel) ? activeLevel : (levels[0]?.[0] ?? 'L1')
   const selection = shown.elements[picked]
 
   /** Hand edits go through the same validation and log as agent proposals. */
   const edit = (operation: Record<string, unknown>) => {
     if (!project) return
     if (waiting) return setError('Approve or reject the waiting proposal before drawing.')
-    const operations = level ? [operation] : [{ op: 'level.create', id: 'L1' }, { ...operation, level: 'L1' }]
-    run(() => request(`/projects/${project.id}/edit`, { base: project.head, operations }))
+    if (drawing.current) return setError('Still saving the last element; click again.')
+    drawing.current = true
+    const operations = levels.length ? [operation] : [{ op: 'level.create', id: 'L1' }, operation]
+    run(() => request(`/projects/${project.id}/edit`, { base: project.head, operations })).then(() => (drawing.current = false))
   }
 
   const remove = () => {
@@ -116,7 +123,6 @@ export default function App() {
 
   useEffect(() => {
     // Revit two-letter tool keys, Blender view keys, Delete and Cmd/Ctrl+Z
-    let typed = ''
     const keys = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input, textarea, select')) return
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
@@ -125,8 +131,8 @@ export default function App() {
         return
       }
       if (e.metaKey || e.ctrlKey) return
-      typed = (typed + e.key.toLowerCase()).slice(-2)
-      const next = TOOLS.find((t) => t.keys.toLowerCase() === typed)
+      typed.current = (typed.current + e.key.toLowerCase()).slice(-2)
+      const next = TOOLS.find((t) => t.keys.toLowerCase() === typed.current)
       if (next) {
         setTool(next.tool)
         setPlan(true)
@@ -148,7 +154,7 @@ export default function App() {
   })
 
   return (
-    <div className="app">
+    <div className="app" data-dock={dock.mode} style={{ '--side': `${dock.size}px` } as CSSProperties}>
       <header className="titlebar">
         <svg viewBox="0 0 64 64" width="20" height="20" aria-hidden="true">
           <path d="M32 6 54.5 19 32 32 9.5 19Z" fill="#ff5b1f" />
@@ -318,8 +324,8 @@ export default function App() {
         </div>
       </main>
 
-      <aside>
-        <Harness projectId={project?.id ?? ''} command={command} selection={picked}>
+      <Dock dock={dock}>
+        <Harness projectId={project?.id ?? ''} connect={connect} selection={picked}>
           {waiting && (
             <>
               <Card proposal={waiting} before={project!.model} head={project!.head} run={run} />
@@ -331,7 +337,7 @@ export default function App() {
             </>
           )}
         </Harness>
-      </aside>
+      </Dock>
 
       <footer className="statusbar">
         <span className="coords">{plan ? cursor : ''}</span>

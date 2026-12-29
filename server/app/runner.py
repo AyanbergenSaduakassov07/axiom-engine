@@ -1,38 +1,62 @@
-"""Run the user's own Claude Code inside the app, limited to Axiom's tools.
+"""Run one of the user's AI agents inside the app, limited to Axiom's tools.
 
-The unmodified `claude` binary uses the user's own sign-in; Axiom never reads or forwards it.
-One run at a time. Output is kept in memory only.
+The unmodified `claude` and `codex` programs use the user's own sign-in; Axiom never reads it.
+One run at a time. Output, plan and API key are kept in memory only.
 """
 
 import json
 import os
 import re
-import shutil
 import subprocess
-import sys
 import tempfile
 import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
-SERVER = Path(__file__).resolve().parents[1]
-TOOLS = (
-    "list_projects",
-    "model_query",
-    "propose_change",
-    "proposal_status",
-    "check_proposal",
-)
+from pydantic import BaseModel, Field, ValidationError
+
+from app import providers
+
 # curated, so the agent process does not inherit unrelated secrets
 ENV = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TERM", "TMPDIR")
 MAX_LINES = 400
-MODELS = ("sonnet", "opus", "haiku")
+PLAN_PROMPT = """Do not propose any change. Read the model, then plan the work for this goal as \
+2 to 10 small ordered tasks. Each task must be one reviewable change that builds on the ones \
+before it. Rate complexity: small (one or two elements), medium (a room or a floor edit), large \
+(layout or many elements). End your answer with a JSON block:
+```json
+{"tasks": [{"title": "...", "prompt": "full instruction for another agent", \
+"complexity": "small|medium|large", "discipline": "architecture|structure|..."}]}
+```
+Goal: """
+
+
+class Task(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
+    prompt: str = Field(min_length=1, max_length=3000)
+    complexity: Literal["small", "medium", "large"]
+    discipline: str = Field(default="architecture", max_length=40)
+
+
+class Plan(BaseModel):
+    tasks: list[Task] = Field(min_length=1, max_length=10)
+
+
+class Connection(BaseModel):
+    """Which AI to use. The API key stays in memory."""
+
+    provider: str = "claude"
+    model: str = "sonnet"
+    base_url: str = ""
+    api_key: str = Field(default="", repr=False, max_length=500)
 
 
 class AgentRun:
     def __init__(self, data: Path) -> None:
         self.data = data
         self.lines: list[dict[str, str]] = []
+        self.plan: list[dict[str, str]] = []
+        self.plan_project = ""
         self.process: subprocess.Popen[str] | None = None
         self._lock = threading.Lock()
         # one working folder, so a follow-up can resume the same conversation
@@ -46,61 +70,77 @@ class AgentRun:
     def state(self) -> dict[str, Any]:
         return {
             "running": self.running,
-            "available": bool(shutil.which("claude")),
+            "providers": providers.available(),
             "lines": self.lines,
+            "plan": self.plan,
+            "plan_project": self.plan_project,
         }
-
-    def command(self, model: str = "sonnet", resume: str = "") -> list[str]:
-        server = {
-            "command": sys.executable,
-            "args": ["-m", "app.mcp_server"],
-            "env": {"AXIOM_DATA_DIR": str(self.data), "PYTHONPATH": str(SERVER)},
-        }
-        return [
-            shutil.which("claude") or "claude", "-p", "--output-format", "stream-json", "--verbose",
-            "--mcp-config", json.dumps({"mcpServers": {"axiom": server}}), "--strict-mcp-config",
-            "--setting-sources", "",  # none of the user's own instructions or hooks
-            "--tools", "", "--permission-mode", "dontAsk", "--model", model,
-            *(["--resume", resume] if resume else []),
-            "--allowedTools", ",".join(f"mcp__axiom__{t}" for t in TOOLS),
-        ]  # fmt: skip
 
     def reset(self) -> None:
         with self._lock:
             if self.running:
                 raise ValueError("stop the current run first")
-            self.lines, self.session = [], None
+            self.lines, self.plan, self.session = [], [], None
 
-    def start(self, project_id: str, prompt: str, model: str = "sonnet") -> None:
-        if model not in MODELS:
-            raise ValueError(f"model must be one of {', '.join(MODELS)}")
+    def start(self, project_id: str, prompt: str, using: Connection) -> None:
+        self._launch(project_id, prompt, using, f"Propose this change:\n{prompt}")
+
+    def make_plan(self, project_id: str, goal: str, using: Connection) -> None:
+        self._launch(
+            project_id, f"Plan: {goal}", using, PLAN_PROMPT + goal, planning=True
+        )
+
+    def run_task(self, project_id: str, index: int, using: Connection) -> None:
+        if project_id != self.plan_project or not 0 <= index < len(self.plan):
+            raise ValueError("there is no such task for this project")
+        task = self.plan[index]
+        if using.provider in providers.BY_COMPLEXITY:
+            model = providers.BY_COMPLEXITY[using.provider][task["complexity"]]
+            using = using.model_copy(update={"model": model})
+        label = f"Task {index + 1} ({using.provider} {using.model}): {task['title']}"
+        order = f"You are the {task['discipline']} engineer. Propose this change:\n{task['prompt']}"
+        self._launch(project_id, label, using, order, fresh=True)
+        self.plan = [
+            {**t, "status": "launched"} if i == index else t
+            for i, t in enumerate(self.plan)
+        ]
+
+    def _launch(
+        self, project_id: str, shown: str, using: Connection, order: str,
+        planning: bool = False, fresh: bool = False,
+    ) -> None:  # fmt: skip
+        providers.validate(using.provider, using.model, using.base_url)
         with self._lock:
             if self.running:
                 raise ValueError("an agent run is already in progress")
-            resume = (
-                self.session[1]
-                if self.session and self.session[0] == project_id
-                else ""
-            )
-            self.lines = [
-                *(self.lines if resume else []),
-                {"kind": "you", "text": prompt},
-            ]
-            self.project = project_id
-            self.process = subprocess.Popen(
-                self.command(model, resume),
+            resume = ""
+            if using.provider == "claude" and not fresh and self.session:
+                resume = self.session[1] if self.session[0] == project_id else ""
+            keep = self.lines if resume or fresh else []
+            self.lines = [*keep, {"kind": "you", "text": shown[:2000]}]
+            env = {k: os.environ[k] for k in ENV if k in os.environ}
+            if using.provider == "api":
+                env |= {
+                    "AXIOM_API_KEY": using.api_key,
+                    "AXIOM_DATA_DIR": str(self.data),
+                }
+                env["PYTHONPATH"] = str(providers.SERVER)
+            process = subprocess.Popen(
+                providers.command(
+                    using.provider, using.model, self.data, resume, using.base_url
+                ),
                 cwd=self.cwd,  # not inside any project or the data folder
-                env={k: os.environ[k] for k in ENV if k in os.environ},
+                env=env,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
             )
-        self.process.stdin.write(
-            f"Project id: {project_id}. Propose this change:\n{prompt}"
-        )
-        self.process.stdin.close()
-        threading.Thread(target=self._read, args=(self.process,), daemon=True).start()
+            self.process = process
+        process.stdin.write(f"Project id: {project_id}. {order}")
+        process.stdin.close()
+        args = (process, project_id, planning)
+        threading.Thread(target=self._read, args=args, daemon=True).start()
 
     def cancel(self) -> None:
         if self.running:
@@ -110,16 +150,34 @@ class AgentRun:
     def _add(self, kind: str, text: str) -> None:
         self.lines = [*self.lines, {"kind": kind, "text": text[:2000]}][-MAX_LINES:]
 
-    def _read(self, process: subprocess.Popen[str]) -> None:
+    def _read(
+        self, process: subprocess.Popen[str], project_id: str, planning: bool
+    ) -> None:
+        reply = ""
         for raw in process.stdout:
             if process is not self.process:
                 return
             if found := session_of(raw):
-                self.session = (self.project, found)
-            for kind, text in parse(raw):
+                self.session = (project_id, found)
+            for kind, text in providers.parse(raw):
+                reply += text + "\n" if kind == "agent" else ""
                 self._add(kind, text)
         if process.wait() != 0:
             self._add("error", f"The agent stopped with code {process.returncode}.")
+        elif planning:
+            self.plan, self.plan_project = plan_of(reply), project_id
+            if not self.plan:
+                self._add("error", "The agent did not return a usable plan. Try again.")
+
+
+def plan_of(reply: str) -> list[dict[str, str]]:
+    """The last JSON block of a planner's answer, validated; empty if it is not a plan."""
+    blocks = re.findall(r"```(?:json)?\s*(\{.*?\})\s*```", reply, re.DOTALL)
+    try:
+        plan = Plan.model_validate_json(blocks[-1])
+    except (IndexError, ValidationError):
+        return []
+    return [{**task.model_dump(), "status": "queued"} for task in plan.tasks]
 
 
 def session_of(raw: str) -> str:
@@ -127,36 +185,5 @@ def session_of(raw: str) -> str:
         value = json.loads(raw).get("session_id", "")
     except (json.JSONDecodeError, AttributeError):
         return ""
-    return (
-        value
-        if isinstance(value, str) and re.fullmatch(r"[0-9a-f-]{36}", value)
-        else ""
-    )
-
-
-def parse(raw: str) -> list[tuple[str, str]]:
-    """One stream-json line into (kind, text) entries; anything unknown is left out."""
-    try:
-        event = json.loads(raw)
-    except json.JSONDecodeError:
-        return [("error", raw.strip())] if raw.strip() else []
-    out: list[tuple[str, str]] = []
-    if event.get("type") == "assistant":
-        for block in event.get("message", {}).get("content", []):
-            if block.get("type") == "text":
-                out.append(("agent", block["text"].replace("**", "")))
-            elif block.get("type") == "tool_use":
-                count = len(block.get("input", {}).get("operations", []))
-                name = block.get("name", "tool").removeprefix("mcp__axiom__")
-                out.append(("tool", f"{name} ({count} operations)" if count else name))
-    elif event.get("type") == "user":
-        content = event.get("message", {}).get("content", [])
-        for block in content if isinstance(content, list) else []:
-            if block.get("is_error"):
-                out.append(("error", json.dumps(block.get("content"))))
-    elif event.get("type") == "result":
-        seconds = event.get("duration_ms", 0) / 1000
-        usage = event.get("usage") or {}
-        tokens = usage.get("output_tokens", "unknown")
-        out.append(("done", f"Finished in {seconds:.0f} s, {tokens} output tokens."))
-    return out
+    ok = isinstance(value, str) and re.fullmatch(r"[0-9a-f-]{36}", value)
+    return value if ok else ""

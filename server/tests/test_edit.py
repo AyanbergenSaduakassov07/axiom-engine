@@ -1,7 +1,8 @@
 from fastapi.testclient import TestClient
 
 from app.main import create_app
-from app.runner import AgentRun, session_of
+from app.providers import command
+from app.runner import session_of
 from app.store import Store
 
 
@@ -28,6 +29,6 @@ def test_session_id_is_only_accepted_in_uuid_form():
 
 
 def test_agent_does_not_load_the_users_own_instructions(tmp_path):
-    command = AgentRun(tmp_path).command()
-    assert command[command.index("--setting-sources") + 1] == ""
-    assert command[command.index("--tools") + 1] == ""
+    cmd = command("claude", "sonnet", tmp_path)
+    assert cmd[cmd.index("--setting-sources") + 1] == ""
+    assert cmd[cmd.index("--tools") + 1] == ""

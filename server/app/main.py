@@ -1,5 +1,6 @@
 """HTTP API for the human. Every /api call needs the token that only this process and the browser hold."""
 
+import json
 import secrets
 import shlex
 from pathlib import Path
@@ -13,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from app.checks import check
 from app.config import data_dir
-from app.runner import AgentRun
+from app.runner import AgentRun, Connection
 from app.store import Refused, Store
 
 WEB = Path(__file__).resolve().parents[2] / "web" / "dist"
@@ -31,10 +32,14 @@ class Undo(BaseModel):
     head: int
 
 
-class Prompt(BaseModel):
+class Prompt(Connection):
     project_id: str = Field(pattern=r"^[a-f0-9]{32}$")
     prompt: str = Field(min_length=1, max_length=4000)
-    model: str = "sonnet"
+
+
+class RunTask(Connection):
+    project_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    index: int
 
 
 class Edit(BaseModel):
@@ -55,7 +60,23 @@ def create_app(store: Store, token: str) -> FastAPI:
     def connect() -> dict:
         server = Path(__file__).resolve().parents[1]
         run = f"uv run --directory {shlex.quote(str(server))} python -m app.mcp_server"
-        return {"command": f"claude mcp add axiom -- {run}"}
+        data = str(data_dir())
+        config = {
+            "command": "uv",
+            "args": [
+                "run",
+                "--directory",
+                str(server),
+                "python",
+                "-m",
+                "app.mcp_server",
+            ],
+            "env": {"AXIOM_DATA_DIR": data},
+        }
+        return {
+            "command": f"claude mcp add axiom -e AXIOM_DATA_DIR={shlex.quote(data)} -- {run}",
+            "json": json.dumps({"mcpServers": {"axiom": config}}, indent=2),
+        }
 
     @api.get("/projects")
     def projects() -> list[dict]:
@@ -117,7 +138,27 @@ def create_app(store: Store, token: str) -> FastAPI:
     def agent_start(body: Prompt) -> dict:
         store.project(body.project_id)
         try:
-            agent.start(body.project_id, body.prompt, body.model)
+            agent.start(body.project_id, body.prompt, body)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return agent.state()
+
+    @api.post("/agent/plan")
+    def agent_plan(body: Prompt) -> dict:
+        store.project(body.project_id)
+        try:
+            agent.make_plan(body.project_id, body.prompt, body)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return agent.state()
+
+    @api.post("/agent/task")
+    def agent_task(body: RunTask) -> dict:
+        proposals = store.project(body.project_id)["proposals"]
+        if any(p["state"] == "AWAITING_APPROVAL" for p in proposals):
+            raise HTTPException(409, "approve or reject the waiting proposal first")
+        try:
+            agent.run_task(body.project_id, body.index, body)
         except (ValueError, OSError) as exc:
             raise HTTPException(409, str(exc)) from exc
         return agent.state()
@@ -137,6 +178,15 @@ def create_app(store: Store, token: str) -> FastAPI:
 
     app = FastAPI(title="Axiom Agents", docs_url=None, redoc_url=None)
     app.include_router(api)
+
+    @app.middleware("http")
+    async def fresh_page(request: Request, call_next):
+        """Asset names change on every build, so the page itself must not be cached."""
+        response = await call_next(request)
+        if request.url.path in ("/", "/index.html"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
     # blocks DNS-rebinding pages from reaching the loopback server
     app.add_middleware(
         TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"]

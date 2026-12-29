@@ -26,7 +26,7 @@ function Checks({ proposalId }: { proposalId: string }) {
     <div className="checks">
       <label>
         Building use{' '}
-        <select value={use} onChange={(e) => setUse(e.target.value)}>
+        <select value={use} onChange={(e) => (setUse(e.target.value), setState({ id: proposalId }))}>
           {['residential', 'school', 'preschool', 'healthcare', 'public', 'administrative', 'multifunctional'].map((u) => (
             <option key={u}>{u}</option>
           ))}

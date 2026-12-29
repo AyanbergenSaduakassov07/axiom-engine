@@ -29,6 +29,9 @@ On 2026-12-29 the owner asked the agent to finalize the stack and open decisions
 | 23 | Keep our own core; Bonsai and FreeCAD open our IFC; no GPL code in this repo | Research 2026-12-29; proposed, owner can reverse |
 | 24 | Norms come from versioned project packs with cited clauses and code checks, reusing Axiom BIM | A model's memory is not evidence |
 | 25 | Norm checks call the sibling Axiom BIM checkout in a subprocess instead of copying its rules | One source of norms; missing checker reports unavailable, never a pass |
+| 26 | Providers: Claude Code, Codex (read-only sandbox), any OpenAI-compatible API, and attach mode for other MCP clients. Antigravity is attach-only | `agy` has no per-run way to limit tools |
+| 27 | The swarm plans first, then runs tasks one at a time, each approved before the next; model chosen by task complexity | Proposals are bound to a base revision, so parallel tasks would go stale |
+| 28 | Hand drawing applies immediately through the same validation and log as proposals | The human is the approver |
 
 Decisions 17-20 were made by the agent while building (2026-12-29); the owner can reverse them.
 

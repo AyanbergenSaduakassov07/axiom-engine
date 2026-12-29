@@ -1,10 +1,10 @@
 import json
 
-from app.runner import AgentRun, parse
+from app.providers import command, parse
 
 
 def test_agent_gets_only_axiom_tools(tmp_path):
-    cmd = AgentRun(tmp_path).command()
+    cmd = command("claude", "sonnet", tmp_path)
     assert cmd[cmd.index("--tools") + 1] == ""
     assert "--strict-mcp-config" in cmd
     allowed = cmd[cmd.index("--allowedTools") + 1].split(",")

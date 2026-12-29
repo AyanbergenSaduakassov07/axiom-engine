@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import sqlite3
 import uuid
 from collections.abc import Iterator
@@ -229,8 +230,19 @@ class Store:
             head = self._project(db, project_id)["head"]
             if head != expected_head or head == 0:
                 raise Refused("nothing to undo, or the model changed; reload")
-            previous = self._doc(db, project_id, head - 1)
-            self._advance(db, project_id, head, previous, f"undo of revision {head}")
+            # after an undo, step further back instead of redoing what was just removed
+            note = db.execute(
+                "SELECT note FROM revision WHERE project=? AND number=?",
+                (project_id, head),
+            ).fetchone()[0]
+            back = re.fullmatch(r"undo to revision (\d+)", note)
+            current = int(back[1]) if back else head
+            if current == 0:
+                raise Refused("nothing to undo")
+            previous = self._doc(db, project_id, current - 1)
+            self._advance(
+                db, project_id, head, previous, f"undo to revision {current - 1}"
+            )
             self._event(db, project_id, user, "undone", {"revision": head})
             return head + 1
 
@@ -285,6 +297,11 @@ class Store:
         note: str,
     ) -> None:
         self._revision(db, project_id, head + 1, doc, note)
+        # proposals made against an older model can no longer be applied
+        db.execute(
+            "UPDATE proposal SET state='STALE' WHERE project=? AND state='AWAITING_APPROVAL'",
+            (project_id,),
+        )
         db.execute("UPDATE project SET head=? WHERE id=?", (head + 1, project_id))
 
     def _event(

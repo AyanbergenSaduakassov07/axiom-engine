@@ -3,15 +3,30 @@ import { get, request } from './api'
 import Icon from './Icon'
 
 type Line = { kind: string; text: string }
-type State = { running: boolean; available: boolean; lines: Line[] }
+type Provider = { id: string; installed: boolean; models: string[]; note: string }
+type Task = { title: string; prompt: string; complexity: string; discipline: string; status: string }
+type State = { running: boolean; providers: Provider[]; lines: Line[]; plan: Task[]; plan_project: string }
+type Project = { head: number; proposals: { state: string }[] }
+
+const NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', api: 'Other API', mcp: 'Antigravity / other' }
+const saved = (key: string, otherwise: string) => localStorage.getItem(`axiom-${key}`) ?? otherwise
 
 const EXAMPLES = ['Build a two-room house with one door and two windows', 'Move the east wall 0.5 m out', 'Add a flat roof over the whole house']
 
-/** Chat with your own Claude Code, limited to Axiom's tools. The proposal card sits in the conversation. */
-export default function Harness({ projectId, command, selection, children }: { projectId: string; command: string; selection: string; children?: ReactNode }) {
-  const [state, setState] = useState<State>({ running: false, available: true, lines: [] })
+type Props = { projectId: string; connect: { command: string; json: string }; selection: string; children?: ReactNode }
+
+/** Chat or swarm with the AI you choose, limited to Axiom's tools. The proposal card sits in the conversation. */
+export default function Harness({ projectId, connect, selection, children }: Props) {
+  const [state, setState] = useState<State>({ running: false, providers: [], lines: [], plan: [], plan_project: '' })
   const [prompt, setPrompt] = useState('')
-  const [model, setModel] = useState(() => localStorage.getItem('axiom-model') ?? 'sonnet')
+  const [tab, setTab] = useState<'chat' | 'swarm'>('chat')
+  const [provider, setProvider] = useState(() => saved('provider', 'claude'))
+  const [models, setModels] = useState<Record<string, string>>(() => ({ claude: saved('model-claude', 'sonnet'), codex: saved('model-codex', 'medium'), api: saved('model-api', '') }))
+  const [baseUrl, setBaseUrl] = useState(() => saved('api-url', ''))
+  const [apiKey, setApiKey] = useState('') // memory only, never stored
+  const [auto, setAuto] = useState(false)
+  const launchedAt = useRef<number | null>(null)
+  const launching = useRef(false)
   const [error, setError] = useState('')
   const log = useRef<HTMLDivElement>(null)
 
@@ -38,30 +53,110 @@ export default function Harness({ projectId, command, selection, children }: { p
     }
   }
 
-  const submit = async (text = prompt) => {
-    if (!text.trim() || !projectId || state.running) return
-    const context = selection ? `\n(Selected element: ${selection})` : ''
-    if (await send('/agent', { project_id: projectId, prompt: text + context, model })) setPrompt('')
+  const info = state.providers.find((p) => p.id === provider)
+  const model = models[provider] ?? ''
+  const connection = { provider, model, base_url: baseUrl, api_key: apiKey }
+  const ready = Boolean(projectId && info?.installed && !state.running)
+  const plan = state.plan_project === projectId ? state.plan : []
+  const next = plan.findIndex((t) => t.status === 'queued')
+
+  const remember = (key: string, value: string) => localStorage.setItem(`axiom-${key}`, value)
+  const pick = (value: string) => {
+    setModels((m) => ({ ...m, [provider]: value }))
+    remember(`model-${provider}`, value)
   }
+
+  const submit = async (text = prompt) => {
+    if (!text.trim() || !ready) return
+    const context = selection ? `\n(Selected element: ${selection})` : ''
+    if (await send(tab === 'swarm' ? '/agent/plan' : '/agent', { ...connection, project_id: projectId, prompt: text + context })) setPrompt('')
+  }
+
+  // the swarm moves on only after you approved the last task's proposal
+  useEffect(() => {
+    if (!auto || state.running || next < 0 || launching.current) return
+    launching.current = true
+    get<Project>(`/projects/${projectId}`)
+      .then(async (project) => {
+        if (project.proposals.some((p) => p.state === 'AWAITING_APPROVAL')) return
+        if (launchedAt.current !== null && project.head <= launchedAt.current) {
+          setAuto(false)
+          setError('Swarm paused: the last task was not applied.')
+          return
+        }
+        launchedAt.current = project.head
+        if (!(await send('/agent/task', { ...connection, project_id: projectId, index: next }))) setAuto(false)
+      })
+      .catch((e: Error) => setError(e.message))
+      .finally(() => (launching.current = false))
+  })
 
   return (
     <section className="chat" aria-label="Agent chat">
       <header>
-        <strong>Claude Code</strong>
-        <span className="muted">your plan · proposes only</span>
-        <button title="New chat" aria-label="New chat" disabled={state.running} onClick={() => send('/agent/reset', {})}>
+        <select
+          aria-label="AI agent"
+          value={provider}
+          onChange={(e) => {
+            setProvider(e.target.value)
+            remember('provider', e.target.value)
+          }}
+        >
+          {Object.entries(NAMES).map(([id, name]) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
+        </select>
+        <span role="tablist" aria-label="Mode">
+          {(['chat', 'swarm'] as const).map((t) => (
+            <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
+              {t === 'chat' ? 'Chat' : 'Swarm'}
+            </button>
+          ))}
+        </span>
+        <button className="new" title="New chat" aria-label="New chat" disabled={state.running} onClick={() => (setAuto(false), send('/agent/reset', {}))}>
           <Icon name="plus" size={16} />
         </button>
       </header>
+      <p className="note">{provider === 'mcp' ? 'Connect any MCP client with the settings below. It proposes; you approve here.' : info?.note}</p>
+      {provider === 'api' && (
+        <div className="api">
+          <input aria-label="API address" placeholder="https://…/v1" value={baseUrl} onChange={(e) => (setBaseUrl(e.target.value), remember('api-url', e.target.value))} />
+          <input aria-label="API key" type="password" autoComplete="off" placeholder="API key (not saved)" value={apiKey} onChange={(e) => setApiKey(e.target.value)} />
+        </div>
+      )}
+      {tab === 'swarm' && plan.length > 0 && (
+        <section className="plan-list" aria-label="Swarm plan">
+          <ol>
+            {plan.map((t, i) => (
+              <li key={i} className={t.status}>
+                <span>{t.title}</span>
+                <small>
+                  {t.discipline} · {t.complexity} · {t.status}
+                </small>
+              </li>
+            ))}
+          </ol>
+          <button className="primary" disabled={next < 0} onClick={() => (auto ? setAuto(false) : ((launchedAt.current = null), setAuto(true)))}>
+            {next < 0 ? 'All tasks launched' : auto ? 'Pause swarm' : 'Launch swarm'}
+          </button>
+        </section>
+      )}
       <div ref={log} className="thread" aria-live="polite">
-        {state.lines.length === 0 && (
+        {state.lines.length === 0 && tab === 'chat' && (
           <div className="welcome">
             <p>Describe a change. You review it in the model before anything is applied.</p>
             {EXAMPLES.map((text) => (
-              <button key={text} onClick={() => submit(text)} disabled={!projectId || !state.available}>
+              <button key={text} onClick={() => submit(text)} disabled={!ready}>
                 {text}
               </button>
             ))}
+          </div>
+        )}
+        {tab === 'swarm' && plan.length === 0 && (
+          <div className="welcome">
+            <p>Describe the whole goal. The agent plans it as tasks, rates each one, and assigns a model by difficulty. You approve every change.</p>
           </div>
         )}
         {state.lines.map((line, i) => (
@@ -72,7 +167,7 @@ export default function Harness({ projectId, command, selection, children }: { p
         {state.running && <div className="msg working">Working</div>}
         {children}
       </div>
-      {!state.available && <p role="alert">Claude Code is not installed on this computer.</p>}
+      {info && !info.installed && <p role="alert">{NAMES[provider]} is not installed on this computer.</p>}
       {error && <p role="alert">{error}</p>}
       <form
         className="composer"
@@ -91,38 +186,40 @@ export default function Harness({ projectId, command, selection, children }: { p
               submit()
             }
           }}
-          placeholder="Ask for a change to the model"
+          placeholder={tab === 'swarm' ? 'Describe the goal to plan' : 'Ask for a change to the model'}
           aria-label="Change request"
           rows={3}
           maxLength={3900}
         />
         <div className="composer-bar">
-          <select
-            aria-label="Model"
-            value={model}
-            onChange={(e) => {
-              setModel(e.target.value)
-              localStorage.setItem('axiom-model', e.target.value)
-            }}
-          >
-            <option value="sonnet">Sonnet</option>
-            <option value="opus">Opus</option>
-            <option value="haiku">Haiku</option>
-          </select>
+          {provider === 'api' ? (
+            <input aria-label="Model" placeholder="model name" value={model} onChange={(e) => pick(e.target.value)} />
+          ) : (
+            <select aria-label="Model" value={model} onChange={(e) => pick(e.target.value)} disabled={!info?.models.length}>
+              {info?.models.map((m) => (
+                <option key={m} value={m}>
+                  {provider === 'codex' ? `${m} effort` : m}
+                </option>
+              ))}
+            </select>
+          )}
           {state.running ? (
             <button type="button" className="send" aria-label="Stop" onClick={() => send('/agent/cancel', {})}>
               <Icon name="stop" size={16} />
             </button>
           ) : (
-            <button className="send" aria-label="Send" disabled={!projectId || !state.available || !prompt.trim()}>
+            <button className="send" aria-label="Send" disabled={!ready || !prompt.trim()}>
               <Icon name="send" size={16} />
             </button>
           )}
         </div>
       </form>
-      <details className="terminal">
-        <summary>Use your own terminal</summary>
-        <code>{command}</code>
+      <details className="terminal" key={provider} open={provider === 'mcp'}>
+        <summary>Connect your own tool</summary>
+        Claude Code in a terminal:
+        <code>{connect.command}</code>
+        Antigravity, Cursor and other MCP clients:
+        <code>{connect.json}</code>
       </details>
     </section>
   )
