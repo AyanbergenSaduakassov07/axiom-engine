@@ -157,6 +157,14 @@ def create_app(store: Store, token: str) -> FastAPI:
     def reject(proposal_id: str, user: Human) -> dict:
         return store.reject(proposal_id, user)
 
+    @api.post("/proposals/{proposal_id}/rebase")
+    def rebase(proposal_id: str, user: Human) -> dict:
+        return store.rebase(proposal_id, user)
+
+    @api.get("/projects/{project_id}/events")
+    def events(project_id: str) -> dict:
+        return {"events": store.events(project_id), "broken_at": store.verify_events()}
+
     agent = AgentRun(store.path.parent)
 
     @api.get("/agent")
