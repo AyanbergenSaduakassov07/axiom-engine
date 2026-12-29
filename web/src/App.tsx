@@ -157,7 +157,7 @@ export default function App() {
 
   const redo = () => project && run(() => request(`/projects/${project.id}/redo`, { head: project.head }))
 
-  const download = async (format: 'ifc' | 'dxf') => {
+  const download = async (format: 'ifc' | 'dxf' | 'csv') => {
     const blob = await (await request(`/projects/${project!.id}/${format}`)).blob()
     const link = document.createElement('a')
     link.href = URL.createObjectURL(blob)
@@ -243,6 +243,9 @@ export default function App() {
         </button>
         <button disabled={!project?.head} title="2D drawing for AutoCAD and other CAD tools" onClick={() => run(() => download('dxf'))}>
           <Icon name="export" size={15} /> CAD (DXF)
+        </button>
+        <button disabled={!project?.head} title="Quantities schedule (ведомость объёмов) as a spreadsheet" onClick={() => run(() => download('csv'))}>
+          <Icon name="export" size={15} /> Quantities (CSV)
         </button>
         <button aria-label={theme === 'dark' ? 'Light theme' : 'Dark theme'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
           <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={15} />

@@ -17,6 +17,7 @@ from app.checks import check
 from app.config import data_dir
 from app.dxf import to_dxf
 from app.providers import api_models, catalog
+from app.quantities import to_csv
 from app.quota import quota
 from app.runner import AgentRun, Connection, QueuedTask
 from app.store import Refused, Store
@@ -119,6 +120,12 @@ def create_app(store: Store, token: str) -> FastAPI:
         return Response(
             to_dxf(store.project(project_id)["model"]), media_type="image/vnd.dxf"
         )
+
+    @api.get("/projects/{project_id}/csv")
+    def csv_schedule(project_id: str) -> Response:
+        p = store.project(project_id)
+        data = to_csv(p["name"], p["head"], p["model"])
+        return Response(data, media_type="text/csv")
 
     @api.post("/projects/{project_id}/edit")
     def edit(project_id: str, body: Edit, user: Human) -> dict:
