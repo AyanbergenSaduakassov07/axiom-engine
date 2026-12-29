@@ -199,7 +199,7 @@ export default function App() {
         setPlan(false)
         setView(angle)
       }
-      if (e.key === 'f') setFit((n) => n + 1)
+      if (e.key === 'f' && !next) setFit((n) => n + 1)
       if (e.key === 'Delete' || e.key === 'Backspace') remove()
       if (e.key === 'Escape') {
         setPicked('')

@@ -58,13 +58,31 @@ def test_hand_computed_quantities():
     assert (column["count"], column["volume_m3"]) == (2, 0.96)
 
 
+def test_beams_stairs_and_slab_openings_are_counted():
+    extra = [
+        {"op": "beam.create", "id": "bm", "level": "L1", "start": [0, 0], "end": [4, 0]},
+        {"op": "stair.create", "id": "st", "level": "L1", "start": [0, 1], "end": [4.5, 1]},
+        {"op": "opening.create", "id": "o", "slab": "s",
+         "points": [[1, 1], [3, 1], [3, 2], [1, 2]]},
+    ]  # fmt: skip
+    rows, ignored = _rows(model.apply(model.empty(), OPS + extra))
+    assert ignored == []
+    beam = rows["beam", "300 x 500 mm"]
+    assert (beam["count"], beam["length_m"], beam["volume_m3"]) == (1, 4, 0.6)
+    stair = rows["stair", "width 1200 mm"]
+    assert (stair["count"], stair["length_m"]) == (1, 4.5)
+    slab = rows["slab", "s"]
+    assert (slab["area_gross_m2"], slab["openings_m2"]) == (20, 2)
+    assert (slab["area_net_m2"], slab["volume_m3"]) == (18, 4.5)
+
+
 def test_unknown_types_are_listed_not_counted():
     doc = model.apply(model.empty(), OPS[:2])
-    doc["elements"]["x"] = {"type": "stair", "level": "L1"}
+    doc["elements"]["x"] = {"type": "ramp", "level": "L1"}
     rows, ignored = _rows(doc)
-    assert ignored == ["stair: x"]
+    assert ignored == ["ramp: x"]
     assert {section for section, _ in rows} == {"wall"}
-    assert "stair: x" in to_csv("p", 1, doc).decode("utf-8-sig")
+    assert "ramp: x" in to_csv("p", 1, doc).decode("utf-8-sig")
 
 
 def test_names_cannot_become_formulas():

@@ -18,12 +18,16 @@ NOTES = (
         "Walls: gross area = axis length x height, net = gross minus door and window openings,"
         " volume = net area x thickness. Overlaps at joints and with columns or slabs are not deducted."
     ),
-    "Slabs, roofs, rooms: plan area of the outline (roof slope is not modelled).",
+    (
+        "Slabs, roofs, rooms: plan area of the outline (roof slope is not modelled);"
+        " slab and roof openings are deducted."
+    ),
+    "Beams: volume = width x depth x axis length. Stairs: plan run only, no volume.",
     "Not checked against a KZ estimating norm.",
 )
-SECTIONS = ("wall", "door", "window", "slab", "roof", "room", "column")
+SECTIONS = ("wall", "door", "window", "slab", "roof", "room", "column", "beam", "stair")
 # grid axes and levels carry no quantity
-KNOWN = {"level", "grid", "wall", "door", "window", "slab", "roof", "space", "column"}
+KNOWN = {"level", "grid", "wall", "door", "window", "slab", "roof", "space", "column", "beam", "stair", "opening"}
 
 
 def quantities(doc: dict[str, Any]) -> tuple[list[dict[str, Any]], list[str]]:
@@ -74,6 +78,14 @@ def _level(elements: dict, level_id: str, level: dict) -> list[dict[str, Any]]:
             w, d = el["width"], el["depth"]
             h = el.get("height", level["height"])
             add("column", f"{_mm(w)} x {_mm(d)} x {_mm(h)} mm", volume_m3=w * d * h)
+        elif kind == "beam":
+            w, d = el["width"], el["depth"]
+            length = math.dist(el["start"], el["end"])
+            item = f"{_mm(w)} x {_mm(d)} mm"
+            add("beam", item, length_m=length, volume_m3=w * d * length)
+        elif kind == "stair":
+            run = math.dist(el["start"], el["end"])
+            add("stair", f"width {_mm(el['width'])} mm", length_m=run)
         elif kind in ("slab", "roof", "space"):
             area = shapely.Polygon(el["points"]).area
             row = {
@@ -84,7 +96,15 @@ def _level(elements: dict, level_id: str, level: dict) -> list[dict[str, Any]]:
                 "area_net_m2": area,
             }
             if kind != "space":
-                row["volume_m3"] = area * el["thickness"]
+                holes = sum(
+                    shapely.Polygon(o["points"]).area
+                    for o in elements.values()
+                    if o.get("slab") == eid
+                )
+                if holes:
+                    row |= {"area_gross_m2": area, "openings_m2": holes}
+                    row["area_net_m2"] = area - holes
+                row["volume_m3"] = (area - holes) * el["thickness"]
             single.append(row)
     return [*groups.values(), *single]
 
