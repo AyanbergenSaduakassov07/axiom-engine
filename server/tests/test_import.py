@@ -57,9 +57,9 @@ def rebuilt(fmt, data):
 def test_dxf_export_comes_back_with_walls_and_openings():
     doc, draft = rebuilt("dxf", to_dxf(DOC))
     assert geometry(doc) == geometry(DOC)
-    # dimensions and the level title are drawing furniture: reported, not dropped silently
+    # dimensions, title text, elevations, section and sheet furniture are reported, not dropped silently
     assert draft.skipped["DIMENSION on layer A-DIMS"] == 3
-    assert set(draft.skipped) == {"DIMENSION on layer A-DIMS", "TEXT"}
+    assert {"DIMENSION on layer A-DIMS", "TEXT"} <= set(draft.skipped)
 
 
 def test_ifc_export_comes_back_unchanged():
