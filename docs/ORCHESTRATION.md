@@ -28,17 +28,15 @@ The first three sections describe the code as of commit dfd1537 (46 server tests
 | Resume | Claude chat follow-ups, also after a restart (session id and working folder are kept) | `runner.py:AgentRun._launch`, `runner.py:session_of` |
 | Tokens | Totals per provider since app start; plan limits as the CLI reports them | `runner.py:AgentRun._count`, `providers.py:usage_of`, `quota.py` |
 | Event log | Timed, hash-chained rows for proposed, stale, rebased, applied, rejected, undone, redone, run start and end, norm check; verified on read | `store.py:Store._event`, `Store.verify_events` |
-
-## In progress (another agent, branch `agent/agents`, uncommitted, not run by this review)
-- Swarm spending cap: tasks started and tokens, checked before a task starts (`runner.py:AgentRun.run_task`).
-- Editing queued tasks, with model and effort per task (`runner.py:AgentRun.edit_plan`, `POST /api/agent/plan/edit`).
-- Chat lines kept across restarts, API key masked (`history.py`). Plan and session stay in memory.
+| Swarm spending cap | Tasks started and tokens, checked before a task starts | `runner.py:AgentRun.run_task` |
+| Plan editing | Queued tasks, with model and effort per task | `runner.py:AgentRun.edit_plan`, `POST /api/agent/plan/edit` |
+| Restart | Chat lines, plan, totals and caps are kept, API key masked | `history.py` |
+| Dependencies | A task starts only when the tasks it waits for are applied | `runner.py:_ordered`, `AgentRun._waits_for` |
 
 ## Missing
 | Topic | Gap today |
 |---|---|
 | Parallel tasks, shared model | One approval marks **every** other waiting proposal `STALE` (`store.py:Store._advance`). A disjoint one can be rebased by hand (button on the stale card). No composer or claims |
-| Dependencies | Tasks have list order only; the server accepts any index (`runner.py:AgentRun.run_task`) |
 | Resume | Swarm stops if the tab closes; Codex is `--ephemeral`. Claude and Codex report tokens only at the end, so only the time limit stops them mid-run |
 | Token budget | Chat runs are uncapped; the cap stops a running task only for API agents |
 | Audit trail | Rows cut off the end of the chain go unnoticed; MCP author is just `agent`; no `write_set`, approval or receipt tables |
@@ -61,7 +59,7 @@ Run tests with `cd server && uv run pytest <file>::<test>`. Only the tests of ta
 
 ### 3. A stop that stops: cancel, time limit, budget
 - Status 2026-12-29: built and tested on macOS (mid-run budget has no test).
-- Files: `runner.py`, `history.py` (after the in-progress work lands).
+- Files: `runner.py`, `history.py`.
 - Behaviour: the agent runs in its own process group; cancel sends TERM, then KILL after 5 s. A run ends at a time limit, or when reported tokens pass the budget, chat included. Codex reports tokens only at turn end, so only the time limit stops it mid-turn. Keep the Claude session id and working folder, so a follow-up resumes after restart.
 - Test `tests/test_stop.py::test_cancel_kills_an_agent_that_ignores_term`: fake agent ignores SIGTERM and starts a child; after `cancel()`, both process ids are gone within 10 s.
 
@@ -78,7 +76,7 @@ Run tests with `cd server && uv run pytest <file>::<test>`. Only the tests of ta
 - Test `tests/test_audit.py::test_edited_event_breaks_the_chain`: propose and approve, verify passes; change one `actor` with SQL, verify fails at that row.
 
 ### Later
-6. **Dependencies** (needs 1). `runner.py:Task` gets `depends_on`; unknown ids and cycles refuse the plan; `run_task` refuses until dependencies are `applied`. Test `tests/test_tasks.py::test_blocked_task_does_not_start`.
+6. **Dependencies** (needs 1). Status 2026-12-29: built; the server is tested, the plan list only linted, type-checked and built. `Task` has `id` and `depends_on`; a task may only wait for one listed before it, so unknown ids and cycles refuse the plan or the edit. A task cannot start until those are applied (undoing an applied change does not block it again). Retry also queues a rejected or failed task that a queued one waits for. Test `tests/test_tasks.py::test_blocked_task_does_not_start`.
 7. **Parallel workers** (needs 1, 2, 3). At most 3 runs with separate scopes, then the composer makes one proposal. Stays off until it beats sequential on `evals/run.py`, which has two tasks today. Test `tests/test_compose.py::test_two_batches_make_one_proposal`.
 8. **Team use** (needs 5). Members with their own tokens and roles; the actor is the member; optional two-person approval. Before any non-loopback access: login, HTTPS, Postgres. Test `tests/test_team.py::test_viewer_cannot_approve`.
 
@@ -133,7 +131,7 @@ IDs refer to `reference/CEZAR_AGENTMASH_ARCHITECTURE_AUDIT.md`. A row is fixed o
 | CZ-03 | Secrets could reach the agent | Keep the curated child environment | planted secret never appears | Built; planted-secret test missing |
 | CZ-04 | Background network calls | Vendor `core/` only | capture outbound traffic | No Cezar code vendored |
 | CZ-05, 10 | Uneven agent events and protocols | `unknown` status, recorded fixtures, version probe | contract tests | Partial: no version probe |
-| CZ-07, 09 | Fan-out cost; quotas not comparable | Caps and budgets; never guess a quota | budget stop | Cap in progress |
+| CZ-07, 09 | Fan-out cost; quotas not comparable | Caps and budgets; never guess a quota | budget stop | Cap built, tested |
 | CZ-08, 11 | Huge server, heavy run records | Do not take the server | n/a | Holds |
 | CZ-12 | Approval not bound to exact content | Digest + base revision | altered digest refused | Fixed, tested |
 | CZ-13 | No shared ownership of what is edited | Element claims | overlapping claims serialised | Not built |
