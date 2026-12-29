@@ -1,7 +1,7 @@
 """Run one of the user's AI agents inside the app, limited to Axiom's tools.
 
 The unmodified `claude` and `codex` programs use the user's own sign-in; Axiom never reads it.
-One run at a time. Output, plan and API key are kept in memory only.
+One run at a time. The chat is kept in data_dir; plan and API key in memory only.
 """
 
 import json
@@ -13,9 +13,15 @@ import threading
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+)
 
-from app import providers
+from app import history, providers
 
 # curated, so the agent process does not inherit unrelated secrets
 ENV = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TERM", "TMPDIR")
@@ -42,6 +48,15 @@ class Plan(BaseModel):
     tasks: list[Task] = Field(min_length=1, max_length=10)
 
 
+class QueuedTask(Task):
+    """A task as the human edited it. Empty model and effort mean: pick by complexity."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+    model: str = Field(default="", max_length=100)
+    effort: str = Field(default="", max_length=20)
+    provider: str = Field(default="", max_length=20)  # who model and effort are for
+
+
 class Connection(BaseModel):
     """Which AI to use. The API key stays in memory."""
 
@@ -63,7 +78,14 @@ class Connection(BaseModel):
 class AgentRun:
     def __init__(self, data: Path) -> None:
         self.data = data
-        self.lines: list[dict[str, str]] = []
+        self.history = data / "chat.sqlite"
+        self.lines = history.load(self.history)
+        # the agent's own session did not survive, so the first message must not wipe the chat
+        self.restored = bool(self.lines)
+        self.spent = {"tasks": 0, "tokens": 0}  # by the current plan and its tasks
+        self.secret = ""  # the API key in use, to keep it out of the chat
+        self.reader: threading.Thread | None = None
+        self._lines_lock = threading.RLock()
         self.plan: list[dict[str, str]] = []
         self.plan_project = ""
         self.info: dict[str, Any] = {}  # the current or last run
@@ -87,6 +109,7 @@ class AgentRun:
             "lines": self.lines,
             "plan": self.plan,
             "plan_project": self.plan_project,
+            "spent": self.spent,
             "usage": self.usage,
             "info": self.info,
         }
@@ -95,7 +118,9 @@ class AgentRun:
         with self._lock:
             if self.running:
                 raise ValueError("stop the current run first")
-            self.lines, self.plan, self.session = [], [], None
+            self.plan, self.session, self.restored = [], None, False
+            self.spent = {"tasks": 0, "tokens": 0}
+            self._set_lines([])
 
     def start(self, project_id: str, prompt: str, using: Connection) -> None:
         self._launch(project_id, prompt, using, f"Propose this change:\n{prompt}")
@@ -105,17 +130,56 @@ class AgentRun:
             project_id, f"Plan: {goal}", using, PLAN_PROMPT + goal, planning=True
         )
 
-    def run_task(self, project_id: str, index: int, using: Connection) -> None:
+    def edit_plan(
+        self, project_id: str, done: int, tasks: list[dict[str, Any]], using: Connection
+    ) -> None:
+        """Replace the queued tasks. Launched ones are history and stay as they are."""
+        edited = [QueuedTask.model_validate(t) for t in tasks]
+        for t in edited:
+            t.provider = (t.provider or using.provider) if t.model or t.effort else ""
+            if t.provider:
+                model = t.model or "default"
+                providers.validate(t.provider, model, using.base_url, t.effort)
+        with self._lock:
+            if self.running:
+                raise ValueError("stop the current run first")
+            launched = [t for t in self.plan if t["status"] == "launched"]
+            if project_id != self.plan_project or done != len(launched):
+                raise ValueError("the plan changed; look at it and edit again")
+            if done + len(edited) > 10:
+                raise ValueError("a plan has at most 10 tasks")
+            queued = [{**t.model_dump(), "status": "queued"} for t in edited]
+            self.plan = [*launched, *queued]
+
+    def run_task(
+        self, project_id: str, index: int, using: Connection,
+        max_tasks: int = 0, max_tokens: int = 0,
+    ) -> None:  # fmt: skip
+        """Start one planned task, unless a spending cap (0 means none) is reached."""
         if project_id != self.plan_project or not 0 <= index < len(self.plan):
             raise ValueError("there is no such task for this project")
         task = self.plan[index]
+        started, tokens = self.spent["tasks"], self.spent["tokens"]
+        if max_tasks and started >= max_tasks:
+            raise ValueError(
+                f"spending cap reached: {started} of {max_tasks} tasks started. "
+                "Raise the limit to continue."
+            )
+        if max_tokens and tokens >= max_tokens:
+            raise ValueError(
+                f"spending cap reached: {tokens:,.0f} tokens used, limit {max_tokens:,}. "
+                "Raise the limit to continue."
+            )
         if using.provider in providers.BY_COMPLEXITY:
             model, effort = providers.BY_COMPLEXITY[using.provider][task["complexity"]]
             update = {"model": model or using.model, "effort": effort}
             using = using.model_copy(update=update)
+        if task.get("provider") == using.provider:
+            update = {k: task[k] for k in ("model", "effort") if task[k]}
+            using = using.model_copy(update=update)
         label = f"Task {index + 1} ({using.provider} {using.model}): {task['title']}"
         order = f"You are the {task['discipline']} engineer. Propose this change:\n{task['prompt']}"
-        self._launch(project_id, label, using, order, fresh=True)
+        self._launch(project_id, label, using, order, fresh=True, swarm=True)
         self.plan = [
             {**t, "status": "launched"} if i == index else t
             for i, t in enumerate(self.plan)
@@ -123,7 +187,7 @@ class AgentRun:
 
     def _launch(
         self, project_id: str, shown: str, using: Connection, order: str,
-        planning: bool = False, fresh: bool = False,
+        planning: bool = False, fresh: bool = False, swarm: bool = False,
     ) -> None:  # fmt: skip
         providers.validate(using.provider, using.model, using.base_url, using.effort)
         with self._lock:
@@ -132,8 +196,12 @@ class AgentRun:
             resume = ""
             if using.provider == "claude" and not fresh and self.session:
                 resume = self.session[1] if self.session[0] == project_id else ""
-            keep = self.lines if resume or fresh else []
-            self.lines = [*keep, {"kind": "you", "text": shown[:2000]}]
+            keep = self.lines if resume or fresh or self.restored else []
+            self.restored = False
+            self.secret = using.api_key
+            if planning:
+                self.spent = {"tasks": 0, "tokens": 0}
+            self._set_lines([*keep, {"kind": "you", "text": self._clean(shown)}])
             known = {m["id"]: m["context"] for m in providers.catalog()[using.provider]}
             self.info = {
                 "provider": using.provider,
@@ -165,10 +233,13 @@ class AgentRun:
                 text=True,
             )
             self.process = process
+            if swarm:  # before the reader starts, which also writes self.spent
+                self.spent = {**self.spent, "tasks": self.spent["tasks"] + 1}
         process.stdin.write(f"Project id: {project_id}. {order}")
         process.stdin.close()
-        args = (process, project_id, planning, using.provider)
-        threading.Thread(target=self._read, args=args, daemon=True).start()
+        args = (process, project_id, planning, using.provider, planning or swarm)
+        self.reader = threading.Thread(target=self._read, args=args, daemon=True)
+        self.reader.start()
 
     def retry(self) -> None:
         """Queue the last launched task again: its proposal was rejected or never made."""
@@ -186,7 +257,20 @@ class AgentRun:
             self._add("error", "Cancelled.")
 
     def _add(self, kind: str, text: str) -> None:
-        self.lines = [*self.lines, {"kind": kind, "text": text[:2000]}][-MAX_LINES:]
+        with self._lines_lock:
+            line = {"kind": kind, "text": self._clean(text)}
+            self._set_lines([*self.lines, line][-MAX_LINES:])
+
+    def _clean(self, text: str) -> str:
+        # shortcut: only the key in use is masked; it is not known after a restart
+        if len(self.secret) >= 8:
+            text = text.replace(self.secret, "[API key]")
+        return text[:2000]
+
+    def _set_lines(self, lines: list[dict[str, str]]) -> None:
+        with self._lines_lock:
+            self.lines = lines
+            history.save(self.history, lines)
 
     def _count(self, provider: str, used: dict[str, float]) -> None:
         if used:
@@ -200,12 +284,18 @@ class AgentRun:
         project_id: str,
         planning: bool,
         provider: str,
+        swarm: bool,
     ) -> None:
         reply = ""
         for raw in process.stdout:
+            # counted first: the tokens were spent even if a newer run has taken over
+            used = providers.usage_of(raw)
+            self._count(provider, used)
+            if swarm and used:
+                tokens = self.spent["tokens"] + used["input"] + used["output"]
+                self.spent = {**self.spent, "tokens": tokens}
             if process is not self.process:
                 return
-            self._count(provider, providers.usage_of(raw))
             self.info = {**self.info, **providers.info_of(raw)}
             if found := session_of(raw):
                 self.session = (project_id, found)

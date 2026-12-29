@@ -36,9 +36,11 @@ Written by the AI that built the app, reading it as a civil engineer and as an A
 | Agent loaded the owner's personal instructions | High | Fixed for Claude; Codex still loads its global instructions |
 | A rejected swarm task was skipped | Medium | Fixed: it is queued again |
 | Antigravity cannot run inside the app | Medium | Open: it has no per-run tool limits, so it connects from its own side |
-| Swarm runs one task at a time; plan cannot be edited | Medium | Open |
-| Chat and usage are lost on restart; no streaming of partial text | Medium | Open |
-| No spending cap per swarm | Medium | Open |
+| Swarm plan cannot be edited | Medium | Fixed: edit, reorder or delete queued tasks and set their model and effort; checked by the server |
+| Swarm runs one task at a time | Medium | Open |
+| Chat is lost on restart | Medium | Fixed: kept in `chat.sqlite` in the data folder; the agent itself does not remember the old conversation |
+| Usage totals and the swarm plan are lost on restart; no streaming of partial text | Medium | Open |
+| No spending cap per swarm | Medium | Fixed: max tasks and max tokens; no further task starts past either (a running task is not cut off) |
 | No evaluation set measuring whether agents model correctly | High | Started: two tasks (docs/EVALS.md); needs many more |
 
 ## Next, in order
