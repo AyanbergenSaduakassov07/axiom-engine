@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import type { Sizes } from './sizes'
+import { bubbles, RADIUS } from './bubbles'
 import type { Diff, Element, Model, Point } from './api'
 
 export type Tool = 'select' | 'wall' | 'door' | 'window' | 'column' | 'axis' | 'move' | 'copy' | 'measure'
@@ -220,6 +221,8 @@ export default function Plan({ model, before, diff, level, tool, fit, hidden, se
     .filter(([, el]) => el.type !== 'level' && el.type !== 'grid' && !hidden.has(el.type))
     .filter(([, el]) => (el.level ?? (model.elements[el.wall!] ?? before?.elements[el.wall!])?.level) === level)
     .sort(([, a], [, b]) => ORDER.indexOf(a.type) - ORDER.indexOf(b.type))
+  const axes = Object.entries(model.elements).filter(([, el]) => el.type === 'grid')
+  const heads = bubbles(axes.map(([, el]) => [el.start!, el.end!]))
   const mark = (id: string): Mark => (['added', 'changed', 'removed'] as const).find((k) => diff?.[k].includes(id))
 
   const shape = (id: string, el: Element): ReactNode => {
@@ -304,16 +307,13 @@ export default function Plan({ model, before, diff, level, tool, fit, hidden, se
       <rect x={view.x} y={view.y} width={view.w} height={h} fill="url(#major)" />
       {all.map(([id, el]) => shape(id, el))}
       {!hidden.has('grid') &&
-        Object.entries(model.elements)
-          .filter(([, el]) => el.type === 'grid')
-          .map(([id, el]) => {
-            const [[ax, ay], [bx, by]] = [el.start!, el.end!]
-            const length = Math.hypot(bx - ax, by - ay)
-            const [cx, cy] = [ax - ((bx - ax) / length) * 0.4, ay - ((by - ay) / length) * 0.4]
+        axes.map(([id, el], i) => {
+            const [bx, by] = el.end!
+            const [cx, cy] = heads[i]
             return (
               <g key={id} data-id={id} className={`axis ${mark(id) ?? ''} ${id === selected ? 'selected' : ''}`}>
-                <line x1={ax} y1={-ay} x2={bx} y2={-by} />
-                <circle cx={cx} cy={-cy} r={0.4} />
+                <line x1={cx} y1={-cy} x2={bx} y2={-by} />
+                <circle cx={cx} cy={-cy} r={RADIUS} />
                 <text x={cx} y={-cy} dy="0.13">
                   {el.name}
                 </text>

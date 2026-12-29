@@ -260,7 +260,7 @@ export default function Harness({ projectId, connect, selection, children }: Pro
                 ))}
               </select>
             )}
-            <button type="button" className="quiet" title="Ask the tools for their model lists again" onClick={() => send('/agent/refresh', {})}>
+            <button type="button" className="quiet" title="Ask the tools for their model lists again" aria-label="Reload model lists" onClick={() => send('/agent/refresh', {})}>
               ↻
             </button>
           </span>
