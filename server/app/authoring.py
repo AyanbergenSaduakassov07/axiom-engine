@@ -284,6 +284,49 @@ class Building:
     def to_bytes(self) -> bytes:
         return self.model.to_string().encode("utf-8")
 
+    def grid(self, axes: list[dict[str, Any]]) -> None:
+        """Axes {'name', 'start', 'end'} as one IfcGrid on the first storey."""
+        if len(axes) < 2:  # IfcGrid needs two axis families
+            return
+        steep = [
+            abs(a["end"][1] - a["start"][1]) > abs(a["end"][0] - a["start"][0])
+            for a in axes
+        ]
+        u = [a for a, s in zip(axes, steep, strict=True) if s]
+        v = [a for a, s in zip(axes, steep, strict=True) if not s]
+        if not u or not v:  # all parallel: split them only to satisfy the schema
+            u, v = axes[:1], axes[1:]
+        curves = []
+
+        def axis(a: dict[str, Any]) -> ifcopenshell.entity_instance:
+            points = self.model.create_entity(
+                "IfcCartesianPointList2D",
+                CoordList=[[float(c) for c in a[k]] for k in ("start", "end")],
+            )
+            curves.append(
+                self.model.create_entity("IfcIndexedPolyCurve", Points=points)
+            )
+            return self.model.create_entity(
+                "IfcGridAxis", AxisTag=a["name"], AxisCurve=curves[-1], SameSense=True
+            )
+
+        grid = self._create("IfcGrid", "Axes")
+        grid.UAxes, grid.VAxes = [axis(a) for a in u], [axis(a) for a in v]
+        shape = self.model.create_entity(
+            "IfcShapeRepresentation",
+            ContextOfItems=self.body.ParentContext,
+            RepresentationIdentifier="FootPrint",
+            RepresentationType="GeometricCurveSet",
+            Items=[self.model.create_entity("IfcGeometricCurveSet", Elements=curves)],
+        )
+        grid.Representation = self.model.create_entity(
+            "IfcProductDefinitionShape", Representations=[shape]
+        )
+        ifcopenshell.api.spatial.assign_container(
+            self.model, products=[grid], relating_structure=self.storeys[0].entity
+        )
+        ifcopenshell.api.geometry.edit_object_placement(self.model, product=grid)
+
     # ---- helpers used by element makers ---------------------------------------------------------
 
     def place(
@@ -536,7 +579,7 @@ def _space(
 def _column(
     b: Building, st: Storey, spec: dict[str, Any]
 ) -> ifcopenshell.entity_instance:
-    """{'type': 'column', 'x', 'y' (centre), 'width'?, 'depth'?, 'height'?}"""
+    """{'type': 'column', 'x', 'y' (centre), 'width'?, 'depth'?, 'height'?, 'angle'?: deg}"""
     w, d = (
         _num(spec, "width", 0.4, 0.1, 3.0),
         _num(spec, "depth", spec.get("width", 0.4), 0.1, 3.0),
@@ -546,7 +589,13 @@ def _column(
     b.place(
         st,
         col,
-        _matrix(_num(spec, "x") - w / 2, _num(spec, "y") - d / 2, 0.0),
+        _matrix(
+            _num(spec, "x"),
+            _num(spec, "y"),
+            0.0,
+            math.radians(_num(spec, "angle", 0.0, -360, 360)),
+        )
+        @ _matrix(-w / 2, -d / 2, 0.0),
         b.box(w, d, h),
     )
     b.pset(col, "Pset_ColumnCommon", {"LoadBearing": True, "IsExternal": False})
@@ -610,7 +659,9 @@ def _stair(
         _num(spec, "width", 1.2, 0.8, 4.0),
         _num(spec, "going", 0.3, 0.22, 0.4),
     )
-    risers = max(2, round(st.height / RISER_TARGET_M))
+    risers = int(
+        _num(spec, "risers", max(2, round(st.height / RISER_TARGET_M)), 2, 100)
+    )
     rise = st.height / risers
     steps = [(0.0, 0.0)]
     for i in range(risers):

@@ -5,6 +5,7 @@ export type Element = {
   start?: Point
   at?: Point
   depth?: number
+  angle?: number
   end?: Point
   points?: Point[]
   wall?: string

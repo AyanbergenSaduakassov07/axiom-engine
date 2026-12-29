@@ -7,9 +7,11 @@ from typing import Any
 import ezdxf
 from ezdxf.enums import TextEntityAlignment
 
+from app.model import stair_steps
+
 # layer name -> AutoCAD colour index
 LAYERS = {
-    "A-WALL": 7, "A-DOOR": 30, "A-GLAZ": 5, "A-FLOR": 8, "A-ROOF": 9, "A-AREA": 3, "A-DIMS": 2, "S-COLS": 1, "A-GRID": 4,
+    "A-WALL": 7, "A-DOOR": 30, "A-GLAZ": 5, "A-FLOR": 8, "A-ROOF": 9, "A-AREA": 3, "A-DIMS": 2, "S-COLS": 1, "A-GRID": 4, "S-BEAM": 6, "A-STRS": 140,
 }  # fmt: skip
 
 
@@ -53,13 +55,15 @@ def _draw_level(msp: Any, elements: dict, level: str, dx: float, left: float) ->
                 element.get("width", 0.4) / 2,
                 element.get("depth", 0.4) / 2,
             )
+            a = math.radians(element.get("angle", 0))
+            c, s = math.cos(a), math.sin(a)
             corners = [
-                (x - w + dx, y - d),
-                (x + w + dx, y - d),
-                (x + w + dx, y + d),
-                (x - w + dx, y + d),
+                (x + dx + i * c - j * s, y + i * s + j * c)
+                for i, j in ((-w, -d), (w, -d), (w, d), (-w, d))
             ]
             msp.add_lwpolyline(corners, close=True, dxfattribs={"layer": "S-COLS"})
+        if kind in ("beam", "stair"):
+            _draw_run(msp, element, elements[level].get("height", 3.0), dx)
         if kind == "wall":
             hosted = [e for e in elements.values() if e.get("wall") == key]
             _draw_wall(msp, element, hosted, dx)
@@ -77,6 +81,31 @@ def _draw_level(msp: Any, elements: dict, level: str, dx: float, left: float) ->
                 label.dxf.layer = "A-AREA"
     title = msp.add_text(elements[level].get("name") or level, height=0.35)
     title.set_placement((dx + left, -2.0))
+
+
+def _draw_run(msp: Any, el: dict, storey_height: float, dx: float) -> None:
+    """A beam (overhead, dashed) or a stair (outline, risers and an arrow pointing up)."""
+    (ax, ay), (bx, by) = el["start"], el["end"]
+    length = math.dist((ax, ay), (bx, by))
+    ux, uy = (bx - ax) / length, (by - ay) / length
+    beam = el["type"] == "beam"
+    half = el.get("width", 0.3 if beam else 1.2) / 2
+
+    def at(along: float, side: float) -> tuple[float, float]:
+        return (ax + ux * along - uy * side + dx, ay + uy * along + ux * side)
+
+    layer = {"layer": "S-BEAM" if beam else "A-STRS"}
+    corners = [at(0, half), at(length, half), at(length, -half), at(0, -half)]
+    outline = layer | ({"linetype": "DASHED"} if beam else {})
+    msp.add_lwpolyline(corners, close=True, dxfattribs=outline)
+    if beam:
+        return
+    risers, going = stair_steps(storey_height, length)
+    for i in range(1, risers):
+        msp.add_line(at(i * going, half), at(i * going, -half), dxfattribs=layer)
+    msp.add_line(at(0, 0), at(length, 0), dxfattribs=layer)
+    for side in (0.15, -0.15):
+        msp.add_line(at(length, 0), at(length - 0.25, side), dxfattribs=layer)
 
 
 def _draw_axis(msp: Any, axis: dict, dx: float) -> None:
