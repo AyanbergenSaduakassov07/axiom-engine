@@ -1,0 +1,7 @@
+export type Sizes = Record<'wall' | 'door' | 'window', Record<string, number>>
+
+export const SIZES: Sizes = {
+  wall: { thickness: 0.2, height: 3 },
+  door: { width: 0.9, height: 2.1 },
+  window: { width: 1.5, height: 1.5, sill: 0.9 },
+}

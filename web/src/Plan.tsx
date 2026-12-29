@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import type { Sizes } from './sizes'
 import type { Diff, Element, Model, Point } from './api'
 
 export type Tool = 'select' | 'wall' | 'door' | 'window'
@@ -16,11 +17,13 @@ type Props = {
   onSelect: (id: string) => void
   onDraw: (operation: Record<string, unknown>) => void
   onCursor: (text: string) => void
+  sizes: Sizes
 }
 
 const ORDER = ['slab', 'roof', 'space', 'wall', 'door', 'window']
 const newId = (kind: string) => `${kind}_${crypto.randomUUID().slice(0, 6)}`
 const round = (v: number) => Math.round(v * 10) / 10
+const mm = (metres: number) => Math.round(metres * 1000)
 
 function opening(el: Element, wall: Element): [Point, Point] {
   const [[ax, ay], [bx, by]] = [wall.start!, wall.end!]
@@ -44,7 +47,7 @@ function hitWall(model: Model, level: string, [x, y]: Point) {
 }
 
 /** 2D drafting view: metric grid, endpoint and 0.1 m snap, Shift for ortho, middle drag to pan, wheel to zoom. */
-export default function Plan({ model, before, diff, level, tool, fit, hidden, selected, onSelect, onDraw, onCursor }: Props) {
+export default function Plan({ model, before, diff, level, tool, fit, hidden, selected, onSelect, onDraw, onCursor, sizes }: Props) {
   const svg = useRef<SVGSVGElement>(null)
   const [view, setView] = useState({ x: -4, y: -10, w: 18 })
   const [size, setSize] = useState({ width: 800, height: 600 })
@@ -53,6 +56,7 @@ export default function Plan({ model, before, diff, level, tool, fit, hidden, se
   const start = first?.key === `${tool} ${level}` ? first.point : undefined
   const setStart = (point?: Point) => setFirst(point && { key: `${tool} ${level}`, point })
   const [cursor, setCursor] = useState<Point>([0, 0])
+  const [typed, setTyped] = useState('') // wall length in mm, typed while drawing
   const pan = useRef<{ x: number; y: number }>(null)
   const h = (view.w * size.height) / size.width
 
@@ -83,6 +87,32 @@ export default function Plan({ model, before, diff, level, tool, fit, hidden, se
     return () => removeEventListener('keydown', cancel)
   }, [])
 
+  const drawWall = (end: Point) => {
+    if (!start || Math.hypot(end[0] - start[0], end[1] - start[1]) < 0.1) return
+    onDraw({ op: 'wall.create', id: newId('wall'), level, start, end, ...sizes.wall })
+  }
+
+  // while a wall is being drawn, digits set its length and Enter places it towards the cursor
+  useEffect(() => {
+    if (tool !== 'wall' || !start) return
+    const type = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest?.('input, textarea, select') || !/^([0-9]|Backspace|Enter)$/.test(e.key)) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      if (e.key === 'Backspace') return setTyped((t) => t.slice(0, -1))
+      if (e.key !== 'Enter') return setTyped((t) => (t + e.key).slice(0, 6))
+      const [dx, dy] = [cursor[0] - start[0], cursor[1] - start[1]]
+      const scale = Number(typed) / 1000 / Math.hypot(dx, dy)
+      if (!typed || !Number.isFinite(scale)) return
+      const end: Point = [Math.round((start[0] + dx * scale) * 1000) / 1000, Math.round((start[1] + dy * scale) * 1000) / 1000]
+      drawWall(end)
+      setStart(end)
+      setTyped('')
+    }
+    addEventListener('keydown', type, true)
+    return () => removeEventListener('keydown', type, true)
+  })
+
   const world = (e: { clientX: number; clientY: number }): Point => {
     const box = svg.current!.getBoundingClientRect()
     return [view.x + ((e.clientX - box.left) / box.width) * view.w, -(view.y + ((e.clientY - box.top) / box.height) * h)]
@@ -90,7 +120,8 @@ export default function Plan({ model, before, diff, level, tool, fit, hidden, se
 
   const snap = (p: Point, ortho: boolean): Point => {
     for (const el of Object.values(model.elements)) {
-      for (const end of el.level === level && el.start ? [el.start, el.end!] : []) {
+      const mid: Point[] = el.start ? [[(el.start[0] + el.end![0]) / 2, (el.start[1] + el.end![1]) / 2]] : []
+      for (const end of el.level === level && el.start ? [el.start, el.end!, ...mid] : []) {
         if (Math.hypot(end[0] - p[0], end[1] - p[1]) < view.w / 80) return end
       }
     }
@@ -112,8 +143,8 @@ export default function Plan({ model, before, diff, level, tool, fit, hidden, se
     }
     const p = snap(world(e), e.shiftKey)
     setCursor(p)
-    const length = start ? `   length ${Math.hypot(p[0] - start[0], p[1] - start[1]).toFixed(2)} m` : ''
-    onCursor(`X ${p[0].toFixed(2)}   Y ${p[1].toFixed(2)}${length}`)
+    const length = start ? `   L ${mm(Math.hypot(p[0] - start[0], p[1] - start[1]))}` : ''
+    onCursor(`X ${mm(p[0])}   Y ${mm(p[1])}${length} mm`)
   }
 
   const click = (e: ReactPointerEvent) => {
@@ -125,16 +156,15 @@ export default function Plan({ model, before, diff, level, tool, fit, hidden, se
     const raw = world(e)
     if (tool === 'wall') {
       const p = snap(raw, e.shiftKey)
-      if (start && Math.hypot(p[0] - start[0], p[1] - start[1]) >= 0.1) {
-        onDraw({ op: 'wall.create', id: newId('wall'), level, start, end: p })
-      }
+      drawWall(p)
+      setTyped('')
       setStart(p)
     } else if (tool === 'door' || tool === 'window') {
       const hit = hitWall(model, level, raw)
       if (!hit) return
-      const width = tool === 'door' ? 0.9 : 1.5
+      const width = sizes[tool].width
       const offset = round(Math.max(0, Math.min(hit.length - width, hit.along - width / 2)))
-      onDraw({ op: `${tool}.create`, id: newId(tool), wall: hit.id, offset, width })
+      onDraw({ op: `${tool}.create`, id: newId(tool), wall: hit.id, offset, ...sizes[tool] })
     } else {
       onSelect((e.target as SVGElement).closest('[data-id]')?.getAttribute('data-id') ?? '')
     }
@@ -179,7 +209,7 @@ export default function Plan({ model, before, diff, level, tool, fit, hidden, se
         <line x1={x1} y1={-y1} x2={x2} y2={-y2} />
         {el.type === 'wall' && (
           <text className="dim" transform={`translate(${(x1 + x2) / 2} ${-(y1 + y2) / 2}) rotate(${upright})`} dy="-0.22">
-            {length.toFixed(2)}
+            {mm(length)}
           </text>
         )}
         {m && (
@@ -221,6 +251,11 @@ export default function Plan({ model, before, diff, level, tool, fit, hidden, se
       <rect x={view.x} y={view.y} width={view.w} height={h} fill="url(#major)" />
       {all.map(([id, el]) => shape(id, el))}
       {tool === 'wall' && start && <line className="rubber" x1={start[0]} y1={-start[1]} x2={cursor[0]} y2={-cursor[1]} />}
+      {tool === 'wall' && start && typed && (
+        <text className="typed" x={cursor[0]} y={-cursor[1] - 0.3}>
+          {typed} mm ⏎
+        </text>
+      )}
       {tool !== 'select' && <circle className="snap" cx={cursor[0]} cy={-cursor[1]} r={view.w / 180} />}
     </svg>
   )

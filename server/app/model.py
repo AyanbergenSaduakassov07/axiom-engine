@@ -96,6 +96,26 @@ class PropertySet(Op):
     value: str = Field(min_length=1, max_length=80)
 
 
+# which dimensions each element type has
+EDITABLE = {
+    "wall": {"thickness", "height"},
+    "slab": {"thickness"},
+    "roof": {"thickness"},
+    "door": {"width", "height", "offset"},
+    "window": {"width", "height", "offset", "sill"},
+}
+
+
+class ElementSet(Op):
+    op: Literal["element.set"]
+    id: Id
+    thickness: float | None = Field(None, ge=0.05, le=1.5)
+    height: float | None = Field(None, ge=0.3, le=12)
+    width: float | None = Field(None, ge=0.3, le=6)
+    offset: float | None = Field(None, ge=0, le=300)
+    sill: float | None = Field(None, ge=0, le=6)
+
+
 class Delete(Op):
     op: Literal["element.delete"]
     id: Id
@@ -110,6 +130,7 @@ Operation = Annotated[
     | WindowCreate
     | SpaceCreate
     | PropertySet
+    | ElementSet
     | Delete,
     Field(discriminator="op"),
 ]
@@ -183,6 +204,16 @@ def apply(doc: dict[str, Any], operations: list[dict[str, Any]]) -> dict[str, An
         elif isinstance(op, Delete):
             if elements.pop(op.id, None) is None:
                 raise OperationError(f"element.delete: no element '{op.id}'")
+        elif isinstance(op, ElementSet):
+            el = elements.get(op.id)
+            values = op.model_dump(exclude={"op", "id"}, exclude_none=True)
+            if (
+                el is None
+                or not values
+                or not set(values) <= EDITABLE.get(el["type"], set())
+            ):
+                raise OperationError(f"element.set: '{op.id}' has no such dimension")
+            elements[op.id] = {**el, **values}
         elif isinstance(op, PropertySet):
             el = elements.get(op.id)
             if el is None or (op.name == "fire_rating" and el["type"] != "door"):

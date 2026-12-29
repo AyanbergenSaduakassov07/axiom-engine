@@ -3,9 +3,11 @@ import { get, request } from './api'
 import Icon from './Icon'
 
 type Line = { kind: string; text: string }
-type Provider = { id: string; installed: boolean; models: string[]; note: string }
+type Model = { id: string; label: string; efforts: string[]; context: number | null }
+type Provider = { id: string; installed: boolean; models: Model[]; note: string }
+type Info = { model?: string; effort?: string; context_used?: number; context_window?: number | null; limit?: { status?: string; rateLimitType?: string; resetsAt?: number; utilization?: number } }
 type Task = { title: string; prompt: string; complexity: string; discipline: string; status: string }
-type State = { running: boolean; providers: Provider[]; lines: Line[]; plan: Task[]; plan_project: string; usage?: Record<string, { input: number; output: number; cost_usd: number }> }
+type State = { running: boolean; providers: Provider[]; lines: Line[]; plan: Task[]; plan_project: string; info?: Info; usage?: Record<string, { input: number; output: number; cost_usd: number }> }
 type Project = { head: number; proposals: { state: string }[] }
 
 const NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', api: 'Other API', mcp: 'Antigravity / other' }
@@ -24,6 +26,7 @@ export default function Harness({ projectId, connect, selection, children }: Pro
   const [models, setModels] = useState<Record<string, string>>(() => ({ claude: saved('model-claude', 'sonnet'), codex: saved('model-codex', 'medium'), api: saved('model-api', '') }))
   const [baseUrl, setBaseUrl] = useState(() => saved('api-url', ''))
   const [apiKey, setApiKey] = useState('') // memory only, never stored
+  const [efforts, setEfforts] = useState<Record<string, string>>(() => ({ claude: saved('effort-claude', 'medium'), codex: saved('effort-codex', 'medium'), api: saved('effort-api', '') }))
   const [auto, setAuto] = useState(false)
   const launchedAt = useRef<number | null>(null)
   const launching = useRef(false)
@@ -55,8 +58,15 @@ export default function Harness({ projectId, connect, selection, children }: Pro
   }
 
   const info = state.providers.find((p) => p.id === provider)
-  const model = models[provider] ?? ''
-  const connection = { provider, model, base_url: baseUrl, api_key: apiKey }
+  const listed = info?.models ?? []
+  const model = models[provider] || listed[0]?.id || ''
+  const entry = listed.find((m) => m.id === model)
+  const choices = provider === 'api' ? ['low', 'medium', 'high'] : (entry?.efforts ?? [])
+  const effort = choices.includes(efforts[provider]) ? efforts[provider] : ''
+  const connection = { provider, model, effort, base_url: baseUrl, api_key: apiKey }
+  const meter = state.info
+  const size = meter?.context_window
+  const filled = meter?.context_used && size ? Math.min(1, meter.context_used / size) : 0
   const ready = Boolean(projectId && info?.installed && !state.running)
   const used = state.usage?.[provider]
   const plan = state.plan_project === projectId ? state.plan : []
@@ -67,6 +77,10 @@ export default function Harness({ projectId, connect, selection, children }: Pro
     setModels((m) => ({ ...m, [provider]: value }))
     remember(`model-${provider}`, value)
   }
+  const pickEffort = (value: string) => {
+    setEfforts((e) => ({ ...e, [provider]: value }))
+    remember(`effort-${provider}`, value)
+  }
 
   const submit = async (text = prompt) => {
     if (!text.trim() || !ready) return
@@ -76,14 +90,19 @@ export default function Harness({ projectId, connect, selection, children }: Pro
 
   // the swarm moves on only after you approved the last task's proposal
   useEffect(() => {
-    if (!auto || state.running || next < 0 || launching.current) return
+    if (!auto || state.running || launching.current) return
     launching.current = true
     get<Project>(`/projects/${projectId}`)
       .then(async (project) => {
         if (project.proposals.some((p) => p.state === 'AWAITING_APPROVAL')) return
         if (launchedAt.current !== null && project.head <= launchedAt.current) {
           setAuto(false)
-          setError('Swarm paused: the last task was not applied.')
+          await send('/agent/retry', {})
+          setError('Swarm paused: the last task was not applied. Launch again to retry it.')
+          return
+        }
+        if (next < 0) {
+          setAuto(false)
           return
         }
         launchedAt.current = project.head
@@ -121,7 +140,13 @@ export default function Harness({ projectId, connect, selection, children }: Pro
           <Icon name="plus" size={16} />
         </button>
       </header>
-      <p className="note">{provider === 'mcp' ? 'Connect any MCP client with the settings below. It proposes; you approve here.' : info?.note}</p>
+      <p className="note">{info?.note}</p>
+      {provider === 'mcp' && listed.length > 0 && (
+        <details className="note">
+          <summary>Antigravity offers {listed.length} models now; pick one inside Antigravity</summary>
+          {listed.map((m) => m.label).join(', ')}
+        </details>
+      )}
       {provider === 'api' && (
         <div className="api">
           <input aria-label="API address" placeholder="https://…/v1" value={baseUrl} onChange={(e) => (setBaseUrl(e.target.value), remember('api-url', e.target.value))} />
@@ -205,24 +230,39 @@ export default function Harness({ projectId, connect, selection, children }: Pro
           maxLength={3900}
         />
         <div className="composer-bar">
-          {provider === 'api' ? (
-            <>
-              <input aria-label="Model" list="api-models" placeholder="model name" value={model} onChange={(e) => pick(e.target.value)} />
-              <datalist id="api-models">
-                {offered.map((m) => (
-                  <option key={m} value={m} />
+          <span className="pickers">
+            {provider === 'api' ? (
+              <>
+                <input aria-label="Model" list="api-models" placeholder="model name" value={models.api} onChange={(e) => pick(e.target.value)} />
+                <datalist id="api-models">
+                  {offered.map((m) => (
+                    <option key={m} value={m} />
+                  ))}
+                </datalist>
+              </>
+            ) : (
+              <select aria-label="Model" value={model} onChange={(e) => pick(e.target.value)} disabled={!listed.length || provider === 'mcp'}>
+                {listed.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
                 ))}
-              </datalist>
-            </>
-          ) : (
-            <select aria-label="Model" value={model} onChange={(e) => pick(e.target.value)} disabled={!info?.models.length}>
-              {info?.models.map((m) => (
-                <option key={m} value={m}>
-                  {provider === 'codex' ? `${m} effort` : m}
-                </option>
-              ))}
-            </select>
-          )}
+              </select>
+            )}
+            {choices.length > 0 && (
+              <select aria-label="Reasoning effort" value={effort} onChange={(e) => pickEffort(e.target.value)}>
+                <option value="">default effort</option>
+                {choices.map((c) => (
+                  <option key={c} value={c}>
+                    {c === 'xhigh' ? 'extra high' : c}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button type="button" className="quiet" title="Ask the tools for their model lists again" onClick={() => send('/agent/refresh', {})}>
+              ↻
+            </button>
+          </span>
           {state.running ? (
             <button type="button" className="send" aria-label="Stop" onClick={() => send('/agent/cancel', {})}>
               <Icon name="stop" size={16} />
@@ -234,6 +274,29 @@ export default function Harness({ projectId, connect, selection, children }: Pro
           )}
         </div>
       </form>
+      {meter?.model && (
+        <div className="usage">
+          <div>
+            Last run: {meter.model}
+            {meter.effort && `, ${meter.effort} effort`}
+          </div>
+          {filled > 0 && size ? (
+            <>
+              <meter min={0} max={1} high={0.7} optimum={0} value={filled} aria-label="Context used" />
+              {meter.context_used!.toLocaleString()} of {size.toLocaleString()} context, {Math.round((1 - filled) * 100)}% left
+            </>
+          ) : (
+            size && <div>Context window {size.toLocaleString()}; this tool does not report how full it is.</div>
+          )}
+          {meter.limit?.status && (
+            <div>
+              Plan limit: {meter.limit.status}
+              {meter.limit.utilization !== undefined && `, ${Math.round(meter.limit.utilization * 100)}% used`}
+              {meter.limit.resetsAt && `, resets ${new Date(meter.limit.resetsAt * 1000).toLocaleTimeString()}`}
+            </div>
+          )}
+        </div>
+      )}
       {used && (
         <p className="usage">
           Since start: {used.input.toLocaleString()} tokens in, {used.output.toLocaleString()} out

@@ -4,17 +4,20 @@ Build building models by prompt, using your own AI agent. Nothing changes withou
 
 Part of **Axiom Studio**: Axiom BIM (IFC auditing, separate repo), **Axiom Agents** (this repo), Axiom CAD-to-BIM (later).
 
-Status: works locally. Ask your own Claude Code (inside the app or in your terminal), review the change in 3D, approve, export IFC.
+Status: early prototype that runs on your own computer. Draw by hand in 2D, or ask an agent (Claude Code, Codex, any OpenAI-compatible API, or your own MCP client), review the change in 2D or 3D, approve, export BIM (IFC) and CAD (DXF). It is not a design tool to rely on yet: see [docs/AUDIT.md](docs/AUDIT.md). Norm checks are drafts, never a compliance result.
+
+Norm checks need the separate Axiom BIM checkout (`AXIOM_BIM_DIR`); without it they report unavailable.
 
 ## Run
 ```sh
 cd web && pnpm install && pnpm build
 cd ../server && uv sync && uv run python -m app.main   # open the printed link
 ```
-Type a request in the agent console, or use the terminal command it shows. Data lives in `~/.axiom-agents` (`AXIOM_DATA_DIR`).
+Type a request in the agent panel, or connect your own tool with the settings it shows. Data lives in `~/.axiom-agents` (`AXIOM_DATA_DIR`).
 
 | Read | For |
 |---|---|
+| [docs/AUDIT.md](docs/AUDIT.md) | What is missing, honestly |
 | [docs/NORMS.md](docs/NORMS.md) | Engineering knowledge and Kazakh and international norms |
 | [docs/PRD.md](docs/PRD.md) | What and for whom |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How it fits together |
@@ -29,3 +32,6 @@ Type a request in the agent console, or use the terminal command it shows. Data 
 | [docs/DISCOVERY.md](docs/DISCOVERY.md), [docs/DEMO.md](docs/DEMO.md) | Pilots and demo |
 | [docs/GLOSSARY.md](docs/GLOSSARY.md) | Terms |
 | `docs/reference/` | Old spec, orchestration notes, research. Background only; `docs/` above wins |
+
+## Licence
+All rights reserved for now (see `LICENSE`). Third-party parts: `THIRD_PARTY.md`.

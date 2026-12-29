@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import re
 import sqlite3
 import uuid
 from collections.abc import Iterator
@@ -18,6 +17,10 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS project(id TEXT PRIMARY KEY, name TEXT NOT NULL, head INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS revision(project TEXT NOT NULL, number INTEGER NOT NULL, doc TEXT NOT NULL,
   note TEXT NOT NULL, created TEXT NOT NULL, PRIMARY KEY(project, number));
+CREATE TABLE IF NOT EXISTS restore(project TEXT NOT NULL, number INTEGER NOT NULL,
+  same_as INTEGER NOT NULL, PRIMARY KEY(project, number));
+CREATE TABLE IF NOT EXISTS restore(project TEXT NOT NULL, number INTEGER NOT NULL,
+  same_as INTEGER NOT NULL, PRIMARY KEY(project, number));
 CREATE TABLE IF NOT EXISTS proposal(id TEXT PRIMARY KEY, project TEXT NOT NULL, base INTEGER NOT NULL,
   operations TEXT NOT NULL, result TEXT NOT NULL, diff TEXT NOT NULL, digest TEXT NOT NULL,
   state TEXT NOT NULL, author TEXT NOT NULL, run_id TEXT, note TEXT NOT NULL, read_set TEXT NOT NULL,
@@ -230,18 +233,16 @@ class Store:
             head = self._project(db, project_id)["head"]
             if head != expected_head or head == 0:
                 raise Refused("nothing to undo, or the model changed; reload")
-            # after an undo, step further back instead of redoing what was just removed
-            note = db.execute(
-                "SELECT note FROM revision WHERE project=? AND number=?",
-                (project_id, head),
-            ).fetchone()[0]
-            back = re.fullmatch(r"undo to revision (\d+)", note)
-            current = int(back[1]) if back else head
+            # an undo records which revision it restored, so the next one steps back from there;
+            # notes are agent-written text and are never read for this
+            current = self._original(db, project_id, head)
             if current == 0:
                 raise Refused("nothing to undo")
-            previous = self._doc(db, project_id, current - 1)
-            self._advance(
-                db, project_id, head, previous, f"undo to revision {current - 1}"
+            target = self._original(db, project_id, current - 1)
+            previous = self._doc(db, project_id, target)
+            self._advance(db, project_id, head, previous, f"undo to revision {target}")
+            db.execute(
+                "INSERT INTO restore VALUES(?,?,?)", (project_id, head + 1, target)
             )
             self._event(db, project_id, user, "undone", {"revision": head})
             return head + 1
@@ -274,6 +275,14 @@ class Store:
             out[key] = json.loads(out[key])
         out["result"] = json.loads(out["result"])
         return out
+
+    def _original(self, db: sqlite3.Connection, project_id: str, number: int) -> int:
+        """The revision whose content `number` has."""
+        row = db.execute(
+            "SELECT same_as FROM restore WHERE project=? AND number=?",
+            (project_id, number),
+        ).fetchone()
+        return row[0] if row else number
 
     def _revision(
         self,

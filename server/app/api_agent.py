@@ -42,7 +42,7 @@ def chat(base_url: str, body: dict) -> dict:
         return json.load(response)
 
 
-async def run(base_url: str, model: str, prompt: str) -> None:
+async def run(base_url: str, model: str, effort: str, prompt: str) -> None:
     server = create_server(Store(data_dir()))
     async with Client(server) as client:
         tools = [
@@ -56,6 +56,8 @@ async def run(base_url: str, model: str, prompt: str) -> None:
         ]
         for _ in range(MAX_TURNS):
             body = {"model": model, "messages": messages, "tools": tools}
+            if effort:
+                body["reasoning_effort"] = effort
             answer = await asyncio.to_thread(chat, base_url, body)
             used = answer.get("usage") or {}
             say_usage(used.get("prompt_tokens", 0), used.get("completion_tokens", 0))
@@ -85,7 +87,7 @@ async def run(base_url: str, model: str, prompt: str) -> None:
 if __name__ == "__main__":
     logging.disable(logging.WARNING)  # library notices would show up as agent errors
     try:
-        asyncio.run(run(sys.argv[1], sys.argv[2], sys.stdin.read()))
+        asyncio.run(run(sys.argv[1], sys.argv[2], sys.argv[3], sys.stdin.read()))
     except (OSError, KeyError, ValueError) as exc:
         say("error", f"The API request failed: {exc}")
         sys.exit(1)

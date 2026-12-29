@@ -1,0 +1,44 @@
+# Product audit, 2026-12-29
+
+Written by the AI that built the app, reading it as a civil engineer and as an AI engineer would, plus two AI code reviews. No human engineer has used it yet, so treat this as a checklist, not a verdict.
+
+## Civil engineer
+| Finding | Severity | State |
+|---|---|---|
+| Could not type a wall length while drawing | High | Fixed: type millimetres, press Enter |
+| Dimensions and sizes were in metres, drawings use millimetres | High | Fixed on the plan, properties, tool options and DXF |
+| Properties were read-only | High | Fixed: thickness, height, width, offset, sill, name |
+| No sizes for the active tool | High | Fixed: options bar |
+| Could not add a level | High | Fixed (stacked in creation order) |
+| No midpoint snap | Medium | Fixed |
+| No axis grid (A, B, 1, 2), which every construction drawing starts from | High | Open |
+| No columns, beams, stairs, openings in slabs | High | Open |
+| No move, copy, rotate, mirror, offset, trim | High | Open |
+| No rooms, slabs or roofs drawn by hand (agents only) | Medium | Open |
+| No measure tool, sections, elevations with dimensions, or title block | Medium | Open |
+| Walls have no layers or materials; no quantities schedule | Medium | Open |
+| No redo | Medium | Open |
+| Cannot import IFC or DXF | High for real projects | Open |
+| Norm checks are draft rules and mostly "not evaluated" on small models | High | Open: needs model data and an engineer to verify rules |
+
+## AI engineer
+| Finding | Severity | State |
+|---|---|---|
+| Model list was hardcoded | High | Fixed: asked from Codex and Antigravity live; Claude by latest-model alias |
+| No effort level | High | Fixed |
+| No model, context or plan-limit display | High | Fixed where the tool reports it (Codex does not report context fill) |
+| Note text written by an agent could steer Undo | High | Fixed, with a test |
+| Undo could bring back undone work | High | Fixed, with a test |
+| Agent loaded the owner's personal instructions | High | Fixed for Claude; Codex still loads its global instructions |
+| A rejected swarm task was skipped | Medium | Fixed: it is queued again |
+| Antigravity cannot run inside the app | Medium | Open: it has no per-run tool limits, so it connects from its own side |
+| Swarm runs one task at a time; plan cannot be edited | Medium | Open |
+| Chat and usage are lost on restart; no streaming of partial text | Medium | Open |
+| No spending cap per swarm | Medium | Open |
+| No evaluation set measuring whether agents model correctly | High | Open: docs/EVALS.md |
+
+## Next, in order
+1. Axis grid, move/copy/offset, columns and stairs.
+2. An evaluation set of building tasks with automatic checks.
+3. IFC and DXF import.
+4. Norm data the rules need, verified by an engineer.

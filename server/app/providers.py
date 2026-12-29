@@ -1,7 +1,10 @@
 """How each AI is started and how its output is read. Every one gets Axiom's tools only."""
 
+import functools
 import json
+import re
 import shutil
+import subprocess
 import sys
 import urllib.request
 from pathlib import Path
@@ -16,12 +19,18 @@ TOOLS = (
     "proposal_status",
     "check_proposal",
 )
-# models a run may ask for; an API provider takes any model name
-MODELS = {"claude": ("sonnet", "opus", "haiku"), "codex": ("low", "medium", "high")}
+CLAUDE_EFFORT = ("low", "medium", "high", "xhigh", "max")
+# aliases always point at the newest model of each family
+CLAUDE_MODELS = ("fable", "opus", "sonnet", "haiku")
 BY_COMPLEXITY = {
-    "claude": {"small": "haiku", "medium": "sonnet", "large": "opus"},
-    "codex": {"small": "low", "medium": "medium", "large": "high"},
+    "claude": {
+        "small": ("haiku", "low"),
+        "medium": ("sonnet", "medium"),
+        "large": ("opus", "high"),
+    },
+    "codex": {"small": ("", "low"), "medium": ("", "medium"), "large": ("", "high")},
 }
+SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}")
 CODEX_OFF = (
     "shell_tool", "unified_exec", "apps", "plugins", "browser_use", "computer_use",
     "image_generation", "goals", "multi_agent", "in_app_browser", "hooks",  # code_mode_host stays: Codex calls MCP tools through it
@@ -30,6 +39,7 @@ NOTES = {
     "claude": "Your Claude plan. Only Axiom tools; your own instructions are not loaded.",
     "codex": "Your ChatGPT plan. Read-only sandbox, but Codex can still read files on this "
     "computer and loads your global Codex instructions.",
+    "mcp": "Connect any MCP client with the settings below. It proposes; you approve here.",
     "api": "Any OpenAI-compatible API. Only Axiom tools. The key is kept in memory, never saved.",
 }
 
@@ -39,24 +49,86 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None  # the key must not follow a redirect to another host
 
 
+def _ask(*command: str) -> str:
+    try:
+        done = subprocess.run(
+            command, capture_output=True, text=True, timeout=30, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return done.stdout
+
+
+def codex_models() -> list[dict[str, Any]]:
+    try:
+        found = json.loads(_ask("codex", "debug", "models"))["models"]
+        return [
+            {
+                "id": m["slug"],
+                "label": m.get("display_name") or m["slug"],
+                "efforts": [
+                    e["effort"] for e in m.get("supported_reasoning_levels", [])
+                ],
+                "context": m.get("context_window"),
+            }
+            for m in found
+            if m.get("visibility") == "list"
+        ]
+    except (json.JSONDecodeError, KeyError, TypeError):
+        return []
+
+
+def antigravity_models() -> list[dict[str, Any]]:
+    lines = [
+        line.split("\t") for line in _ask("agy", "models").splitlines() if "\t" in line
+    ]
+    return [
+        {"id": i, "label": label, "efforts": [], "context": None} for i, label in lines
+    ]
+
+
+@functools.lru_cache(maxsize=1)
+def catalog() -> dict[str, list[dict[str, Any]]]:
+    """What each installed tool says it offers; asked once per app start or on refresh."""
+    claude = [
+        {"id": m, "label": m.title(), "efforts": list(CLAUDE_EFFORT), "context": None}
+        for m in CLAUDE_MODELS
+    ]
+    return {
+        "claude": claude,
+        "codex": codex_models(),
+        "api": [],
+        "mcp": antigravity_models(),
+    }
+
+
 def available() -> list[dict[str, Any]]:
+    programs = {"claude": "claude", "codex": "codex", "mcp": "agy"}
     return [
         {
             "id": name,
-            "installed": name == "api" or bool(shutil.which(name)),
-            "models": list(MODELS.get(name, ())),
+            "installed": name not in programs or bool(shutil.which(programs[name])),
+            "models": catalog()[name],
             "note": note,
         }
         for name, note in NOTES.items()
     ]
 
 
-def validate(provider: str, model: str, base_url: str) -> None:
-    if provider not in NOTES:
+def validate(provider: str, model: str, base_url: str, effort: str = "") -> None:
+    if provider not in ("claude", "codex", "api"):
         raise ValueError("unknown provider")
-    if provider in MODELS:
-        if model not in MODELS[provider]:
-            raise ValueError(f"model must be one of {', '.join(MODELS[provider])}")
+    if model and not SAFE_NAME.fullmatch(model):
+        raise ValueError("that is not a model name")
+    if effort and effort not in (
+        *CLAUDE_EFFORT,
+        "ultra",
+        "persistent",
+        "minimal",
+        "none",
+    ):
+        raise ValueError("unknown effort level")
+    if provider != "api":
         return
     url = urlsplit(base_url)
     local = url.scheme == "http" and url.hostname in ("127.0.0.1", "localhost")
@@ -67,18 +139,22 @@ def validate(provider: str, model: str, base_url: str) -> None:
 
 
 def command(
-    provider: str, model: str, data: Path, resume: str = "", base_url: str = ""
+    provider: str,
+    model: str,
+    data: Path,
+    resume: str = "",
+    base_url: str = "",
+    effort: str = "",
 ) -> list:
     env = {"AXIOM_DATA_DIR": str(data), "PYTHONPATH": str(SERVER)}
     mcp = {"command": sys.executable, "args": ["-m", "app.mcp_server"], "env": env}
     if provider == "api":
-        return [sys.executable, "-m", "app.api_agent", base_url, model]
+        return [sys.executable, "-m", "app.api_agent", base_url, model, effort]
     if provider == "codex":
         toml_env = ",".join(f"{k}={json.dumps(v)}" for k, v in env.items())
         settings = (
             'approval_policy="never"',
             "project_doc_max_bytes=0",
-            f"model_reasoning_effort={json.dumps(model)}",
             f"mcp_servers.axiom.command={json.dumps(mcp['command'])}",
             f"mcp_servers.axiom.args={json.dumps(mcp['args'])}",
             f"mcp_servers.axiom.env={{{toml_env}}}",
@@ -88,6 +164,8 @@ def command(
             shutil.which("codex") or "codex", "exec", "--json", "--ephemeral",
             "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check", "-s", "read-only",
             *(part for name in CODEX_OFF for part in ("--disable", name)),
+            *(["-m", model] if model else []),
+            *(["-c", f"model_reasoning_effort={json.dumps(effort)}"] if effort else []),
             *(part for value in settings for part in ("-c", value)),
             "-",
         ]  # fmt: skip
@@ -97,6 +175,7 @@ def command(
         "--setting-sources", "",  # none of the user's own instructions or hooks
         "--tools", "", "--permission-mode", "dontAsk", "--model", model,
         *(["--resume", resume] if resume else []),
+        *(["--effort", effort] if effort else []),
         "--allowedTools", ",".join(f"mcp__axiom__{t}" for t in TOOLS),
     ]  # fmt: skip
 
@@ -180,3 +259,34 @@ def api_models(base_url: str, key: str) -> list[str]:
     with urllib.request.build_opener(NoRedirect).open(request, timeout=20) as response:
         data = json.load(response)["data"]
     return sorted(str(m["id"]) for m in data)[:500]
+
+
+def info_of(raw: str) -> dict[str, Any]:
+    """Which model answered, how full its context is and the plan limit, when a line says so."""
+    try:
+        event = json.loads(raw)
+        kind = event.get("type")
+        if kind == "system" and event.get("subtype") == "init":
+            return {"model": event["model"]}
+        if kind in ("assistant", "usage"):
+            used = event["usage"] if kind == "usage" else event["message"]["usage"]
+            keys = (
+                "input_tokens",
+                "cache_read_input_tokens",
+                "cache_creation_input_tokens",
+            )
+            return {
+                "context_used": sum(used.get(k) or 0 for k in (*keys, "output_tokens"))
+            }
+        if kind == "result":
+            windows = [
+                m.get("contextWindow") or 0 for m in event["modelUsage"].values()
+            ]
+            return {"context_window": max(windows)} if windows else {}
+        if kind == "rate_limit_event":
+            limit = event["rate_limit_info"]
+            keys = ("status", "rateLimitType", "resetsAt", "utilization")
+            return {"limit": {k: limit[k] for k in keys if k in limit}}
+    except (json.JSONDecodeError, AttributeError, KeyError, TypeError, ValueError):
+        pass
+    return {}

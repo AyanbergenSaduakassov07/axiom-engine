@@ -6,6 +6,9 @@ import Card from './Card'
 import Dock from './Dock'
 import Harness from './Harness'
 import Icon, { type IconName } from './Icon'
+import Options from './Options'
+import { SIZES } from './sizes'
+import Properties from './Properties'
 import Plan, { type Tool } from './Plan'
 import { useDock } from './useDock'
 import Viewport, { type Nav, type View } from './Viewport'
@@ -40,6 +43,7 @@ export default function App() {
   const [plan, setPlan] = useState(true)
   const [tool, setTool] = useState<Tool>('select')
   const [fit, setFit] = useState(0)
+  const [sizes, setSizes] = useState(SIZES)
   const [cursor, setCursor] = useState('')
   const [nav, setNav] = useState<Nav>(() => (localStorage.getItem('axiom-nav') as Nav) ?? 'cad')
   const [theme, setTheme] = useState<Theme>(startTheme)
@@ -99,6 +103,20 @@ export default function App() {
     drawing.current = true
     const operations = levels.length ? [operation] : [{ op: 'level.create', id: 'L1' }, operation]
     run(() => request(`/projects/${project.id}/edit`, { base: project.head, operations })).then(() => (drawing.current = false))
+  }
+
+  const change = (operation: Record<string, unknown>) => {
+    if (!project) return
+    if (waiting) return setError('Approve or reject the waiting proposal before editing.')
+    run(() => request(`/projects/${project.id}/edit`, { base: project.head, operations: [operation] }))
+  }
+
+  const addLevel = () => {
+    const taken = new Set(Object.keys(shown.elements))
+    let n = 1
+    while (taken.has(`L${n}`)) n += 1
+    change({ op: 'level.create', id: `L${n}`, height: 3 })
+    setActiveLevel(`L${n}`)
   }
 
   const remove = () => {
@@ -245,6 +263,9 @@ export default function App() {
 
       <nav aria-label="Project browser">
         <div className="panel-title">Project browser</div>
+        <button className="add-level" onClick={addLevel} disabled={!project}>
+          <Icon name="plus" size={13} /> Level
+        </button>
         <ul className="tree">
           {levels.map(([id, info]) => (
             <li key={id}>
@@ -268,17 +289,8 @@ export default function App() {
           ))}
         </ul>
         <div className="panel-title">Properties</div>
-        {selection ? (
-          <dl>
-            <dt>id</dt>
-            <dd>{picked}</dd>
-            {Object.entries(selection).map(([key, value]) => (
-              <div key={key}>
-                <dt>{key}</dt>
-                <dd>{typeof value === 'object' ? JSON.stringify(value) : String(value)}</dd>
-              </div>
-            ))}
-          </dl>
+        {selection && selection.type !== 'level' ? (
+          <Properties id={picked} element={selection} onChange={change} />
         ) : (
           <p className="muted pad">Nothing selected.</p>
         )}
@@ -313,9 +325,10 @@ export default function App() {
             </span>
           )}
         </div>
+        {plan && <Options tool={tool} sizes={sizes} onChange={setSizes} />}
         <div className="canvas">
           {plan ? (
-            <Plan key={project?.id} model={shown} before={project?.model} diff={preview ? waiting!.diff : undefined} level={level} tool={tool} fit={fit} hidden={hidden} selected={picked} onSelect={setPicked} onDraw={edit} onCursor={setCursor} />
+            <Plan key={project?.id} model={shown} before={project?.model} diff={preview ? waiting!.diff : undefined} level={level} tool={tool} fit={fit} hidden={hidden} selected={picked} onSelect={setPicked} onDraw={edit} onCursor={setCursor} sizes={sizes} />
           ) : (
             <Viewport model={shown} before={project?.model} diff={preview ? waiting!.diff : undefined} view={view} fit={fit} nav={nav} theme={theme} hidden={hidden} selected={picked} onSelect={setPicked} />
           )}
@@ -345,11 +358,11 @@ export default function App() {
       <footer className="statusbar">
         <span className="coords">{plan ? cursor : ''}</span>
         <span>
-          {tool === 'wall' ? 'Click to place wall points. Shift locks ortho, double-click or Esc ends.' : tool === 'select' ? 'Click to select.' : `Click a wall to place a ${tool}.`}
+          {tool === 'wall' ? 'Click wall points, or type a length in mm and press Enter. Shift locks ortho, Esc ends.' : tool === 'select' ? 'Click to select.' : `Click a wall to place a ${tool}.`}
         </span>
         <span className="spacer" />
         <span>Revision {project?.head ?? '-'}</span>
-        <span>Snap 0.1 m</span>
+        <span>Snap: ends, midpoints, 100 mm</span>
         <label>
           Mouse{' '}
           <select

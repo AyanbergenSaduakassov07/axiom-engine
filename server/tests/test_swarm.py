@@ -26,7 +26,7 @@ def test_api_address_and_model_are_checked():
 
 
 def test_codex_runs_read_only_without_a_shell(tmp_path):
-    cmd = command("codex", "low", tmp_path)
+    cmd = command("codex", "gpt-x", tmp_path, effort="low")
     assert cmd[cmd.index("-s") + 1] == "read-only"
     assert 'approval_policy="never"' in cmd and "shell_tool" in cmd
 

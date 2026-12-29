@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -15,7 +16,7 @@ from pydantic import BaseModel, Field
 from app.checks import check
 from app.config import data_dir
 from app.dxf import to_dxf
-from app.providers import api_models
+from app.providers import api_models, catalog
 from app.runner import AgentRun, Connection
 from app.store import Refused, Store
 
@@ -178,6 +179,16 @@ def create_app(store: Store, token: str) -> FastAPI:
         except (ValueError, KeyError, TypeError, OSError) as exc:
             raise HTTPException(409, f"could not list models: {exc}") from exc
 
+    @api.post("/agent/refresh")
+    def agent_refresh() -> dict:
+        catalog.cache_clear()
+        return agent.state()
+
+    @api.post("/agent/retry")
+    def agent_retry() -> dict:
+        agent.retry()
+        return agent.state()
+
     @api.post("/agent/reset")
     def agent_reset() -> dict:
         try:
@@ -193,6 +204,13 @@ def create_app(store: Store, token: str) -> FastAPI:
 
     app = FastAPI(title="Axiom Agents", docs_url=None, redoc_url=None)
     app.include_router(api)
+
+    @app.exception_handler(RequestValidationError)
+    def invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
+        where = [".".join(str(p) for p in e["loc"]) for e in exc.errors()]
+        return JSONResponse(
+            {"detail": f"invalid request: {', '.join(where)}"}, status_code=422
+        )
 
     @app.middleware("http")
     async def fresh_page(request: Request, call_next):
