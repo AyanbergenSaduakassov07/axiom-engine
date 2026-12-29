@@ -143,3 +143,58 @@ def test_the_api_key_is_never_stored(tmp_path):
     wait(run)
     assert key not in json.dumps(run.lines)
     assert all(key.encode() not in f.read_bytes() for f in tmp_path.iterdir())
+
+
+def test_plan_totals_and_caps_survive_a_restart(tmp_path):
+    run = planned(tmp_path)
+    run.run_task(PID, 0, Connection(), max_tasks=1, max_tokens=5000)
+    wait(run)
+    again = AgentRun(tmp_path)
+    assert (again.plan, again.plan_project) == (run.plan, PID)
+    assert again.plan[0]["status"] == "launched"  # it finished, so it is not queued
+    assert again.spent == {"tasks": 1, "tokens": 200}
+    assert again.usage == run.usage and again.usage["claude"]["input"] == 180
+    assert again.state()["caps"] == {"tasks": 1, "tokens": 5000}
+    with pytest.raises(ValueError, match="spending cap"):
+        again.run_task(PID, 1, Connection(), max_tasks=1)
+    again.reset()
+    fresh = AgentRun(tmp_path)
+    assert fresh.plan == [] and fresh.spent == {"tasks": 0, "tokens": 0}
+    assert fresh.usage == run.usage
+
+
+@pytest.mark.parametrize("ending", ["still running", "failed"])
+def test_an_unfinished_task_comes_back_queued(tmp_path, monkeypatch, ending):
+    run = planned(tmp_path)
+    run.run_task(PID, 0, Connection())
+    wait(run)
+    script = (
+        "import time; time.sleep(30)" if ending != "failed" else "raise SystemExit(1)"
+    )
+    monkeypatch.setattr(providers, "command", lambda *a: [sys.executable, "-c", script])
+    run.run_task(PID, 1, Connection())
+    if ending == "failed":
+        wait(run)
+    again = AgentRun(tmp_path)  # the server stopped here
+    run.cancel()
+    wait(run)
+    assert [t["status"] for t in again.plan] == ["launched", "queued"]
+    assert again.plan[1]["interrupted"] and "interrupted" in again.lines[-1]["text"]
+    again.retry()  # the UI calls this after a pause: the done task must stay done
+    assert [t["status"] for t in again.plan] == ["launched", "queued"]
+    assert AgentRun(tmp_path).plan == again.plan
+    monkeypatch.setattr(providers, "command", lambda *a: [sys.executable, "-c", ""])
+    again.run_task(PID, 1, Connection())
+    wait(again)
+    assert "interrupted" not in again.plan[1]
+    assert AgentRun(tmp_path).plan[1]["status"] == "launched"
+
+
+def test_the_api_key_in_a_plan_is_not_stored(tmp_path):
+    key = "sk-test-0123456789"
+    using = Connection(
+        provider="api", model="m", base_url="https://example.com/v1", api_key=key
+    )
+    run = planned(tmp_path)
+    run.edit_plan(PID, 0, [{**TASK, "prompt": f"use {key}"}], using)
+    assert all(key.encode() not in f.read_bytes() for f in tmp_path.iterdir())

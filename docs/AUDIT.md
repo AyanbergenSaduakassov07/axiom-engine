@@ -39,7 +39,8 @@ Written by the AI that built the app, reading it as a civil engineer and as an A
 | Swarm plan cannot be edited | Medium | Fixed: edit, reorder or delete queued tasks and set their model and effort; checked by the server |
 | Swarm runs one task at a time | Medium | Open |
 | Chat is lost on restart | Medium | Fixed: kept in `chat.sqlite` in the data folder; the agent itself does not remember the old conversation |
-| Usage totals and the swarm plan are lost on restart; no streaming of partial text | Medium | Open |
+| Usage totals and the swarm plan are lost on restart | Medium | Fixed: plan, totals and last caps are kept in `chat.sqlite`; a task that had not finished comes back queued |
+| No streaming of partial text | Medium | Open |
 | No spending cap per swarm | Medium | Fixed: max tasks and max tokens; no further task starts past either (a running task is not cut off) |
 | No evaluation set measuring whether agents model correctly | High | Started: two tasks (docs/EVALS.md); needs many more |
 

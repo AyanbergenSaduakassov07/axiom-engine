@@ -8,7 +8,7 @@ type Line = { kind: string; text: string }
 type Model = { id: string; label: string; efforts: string[]; context: number | null }
 type Provider = { id: string; installed: boolean; models: Model[]; note: string }
 type Info = { model?: string; effort?: string; context_used?: number; context_window?: number | null; limit?: { status?: string; rateLimitType?: string; resetsAt?: number; utilization?: number } }
-type State = { running: boolean; providers: Provider[]; lines: Line[]; plan: Task[]; plan_project: string; spent?: { tasks: number; tokens: number }; info?: Info; usage?: Record<string, { input: number; output: number; cost_usd: number }> }
+type State = { running: boolean; providers: Provider[]; lines: Line[]; plan: Task[]; plan_project: string; spent?: { tasks: number; tokens: number }; caps?: { tasks: number; tokens: number }; info?: Info; usage?: Record<string, { input: number; output: number; cost_usd: number }> }
 type Project = { head: number; proposals: { state: string }[] }
 
 const NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', api: 'Other API', mcp: 'Antigravity / other' }
@@ -29,7 +29,7 @@ export default function Harness({ projectId, connect, selection, children }: Pro
   const [apiKey, setApiKey] = useState('') // memory only, never stored
   const [efforts, setEfforts] = useState<Record<string, string>>(() => ({ claude: saved('effort-claude', 'medium'), codex: saved('effort-codex', 'medium'), api: saved('effort-api', '') }))
   const [auto, setAuto] = useState(false)
-  const [caps, setCaps] = useState(() => ({ tasks: saved('cap-tasks', ''), tokens: saved('cap-tokens', '') })) // empty: no cap
+  const [typedCaps, setCaps] = useState(() => ({ tasks: localStorage.getItem('axiom-cap-tasks'), tokens: localStorage.getItem('axiom-cap-tokens') }))
   const launchedAt = useRef<number | null>(null)
   const launching = useRef(false)
   const [offered, setOffered] = useState<string[]>([])
@@ -71,6 +71,8 @@ export default function Harness({ projectId, connect, selection, children }: Pro
   const filled = meter?.context_used && size ? Math.min(1, meter.context_used / size) : 0
   const ready = Boolean(projectId && info?.installed && !state.running)
   const used = state.usage?.[provider]
+  // empty: no cap; a browser that never set one shows what the server last used
+  const caps = { tasks: typedCaps.tasks ?? String(state.caps?.tasks || ''), tokens: typedCaps.tokens ?? String(state.caps?.tokens || '') }
   const plan = state.plan_project === projectId ? state.plan : []
   const next = plan.findIndex((t) => t.status === 'queued')
 
@@ -318,7 +320,7 @@ export default function Harness({ projectId, connect, selection, children }: Pro
       )}
       {used && (
         <p className="usage">
-          Since start: {used.input.toLocaleString()} tokens in, {used.output.toLocaleString()} out
+          Total: {used.input.toLocaleString()} tokens in, {used.output.toLocaleString()} out
           {used.cost_usd > 0 && `, about $${used.cost_usd.toFixed(3)} at API prices`}
         </p>
       )}
