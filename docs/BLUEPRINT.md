@@ -1,6 +1,6 @@
 # Axiom Agents: blueprint (2026-12-29)
 
-One file: product, screen design, plan and orchestration. Status: stage 1 works locally (2D plan view). A revision is a typed element document; IFC is generated from it.
+One file: product, screen design, plan and orchestration. Status: works locally with a 3D view and an in-app Claude Code console. Norms: `NORMS.md`. Current order of stages: `PLAN.md`. A revision is a typed element document; IFC is generated from it.
 
 ## Product
 A web app: you describe a building change, your own AI agent (Claude Code, Codex, others) prepares typed

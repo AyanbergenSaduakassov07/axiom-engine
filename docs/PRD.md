@@ -37,6 +37,8 @@ Our intended edge (not advertised on their pages; verify before claiming): bring
 | F12 | Live Revit add-in, then AutoCAD | 8 |
 | F13 | Installer / desktop app, Axiom BIM check integration | 9 |
 
+Also required (owner, 2026-12-29): project norm packs with cited checks (`NORMS.md`), a team server with roles and review (`ORCHESTRATION.md`), and controls familiar to Revit, AutoCAD and Blender users.
+
 ## Not doing
 A Revit or CAD replacement; copying Autodesk family content; engineering sign-off or code-compliance claims; reselling model usage; scanned or hand-sketch recognition as a promise.
 

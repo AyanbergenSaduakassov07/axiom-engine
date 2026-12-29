@@ -2,21 +2,30 @@
 
 Order matters; no dates until stage 1 shows real speed.
 
-Progress 2026-12-29: stage 0 done (CI not yet run: no remote). Stage 0.5 deferred. Stage 1 works locally with a 2D plan view. Stage 2 has before/after and undo; 3D, stairs and the eval set are open.
+## Where it stands (2026-12-29)
+Works on one machine: type a request in the app (your own Claude Code) or in your terminal, review the change in 3D, approve, export IFC. Branch `agent/p0-scaffold`, not pushed. CI has never run.
 
+| Stage | Result | State |
+|---|---|---|
+| 0 | Repo, CI | Done, CI not run |
+| 1 | Propose, approve, view, export | Done |
+| 2 | 3D, before/after, undo | Done. Stairs, columns, 10-task eval set open |
+| 3 | Agent inside the app | Done for Claude Code. Codex open |
+
+## Next, in order
 | Stage | Result | Exit test | Needs |
 |---|---|---|---|
-| 0 | Repo, CI, licence file | `uv run pytest` and web build green on a clean clone | |
-| 0.5 | Engine spike: BIMCraft against IfcOpenShell | Recommendation recorded in DECISIONS.md | |
-| 1 | Attach your agent; propose, approve, view, download | Claude Code builds a two-room house; agent cannot approve; stale proposal refused | |
-| 2 | Before/after diff, undo, roof and stair | 10 eval tasks pass | |
-| 3 | Agent inside the app | Same house from the web prompt box; cancel works | |
-| 4 | Cloud Revit export (can start after 1) | `.rvt` with walls and slab downloaded from a run started on the Mac | Autodesk account |
-| 5 | Several agents, claims, reviewer | Two agents, no overwrite; beats one agent on the eval set or stays off | |
-| 6 | Knowledge, PDF/DXF plan to model | A vector plan becomes walls and doors after review | real sample plans |
-| 7 | Team | Two users, competing changes: one wins; audit log | |
-| 8 | Live Revit, then AutoCAD | Disposable model edit with readback; wrong document refused | Windows, licences |
-| 9 | Production release | Security review, installer, backup/restore, pilot feedback fixed | |
+| 2b | Eval set, stairs, columns, plan dimensions | 10 tasks pass | |
+| 4 (norms) | Norm pack, `norm_search`, Axiom BIM checks on each proposal | A proposal shows pass, fail or UNKNOWN with the clause | Licence answer, a verifying engineer |
+| 5 (team) | Server, login, roles, review queue | Two people, competing changes: one wins | Hosting |
+| 6 (swarm) | Composer, claims, parallel and reviewer agents, Codex | Beats one agent on the eval set, or stays off | |
+| 7 (import) | IFC underlay, DXF export, PDF/DXF to model | A real plan becomes walls after review | Sample files |
+| 8 (Revit) | Cloud `.rvt` export, then live add-in, then AutoCAD | Model opens in Revit | Autodesk account, Windows |
+| 9 | Release | Security review, installer, pilot fixes | Vendor terms in writing |
+
+Engine spike P0.5 (BIMCraft) stays deferred; check the reported file-overwrite problem first. Bonsai and FreeCAD: users open our IFC in them; a connector only if pilots ask (`research/free-modelling-tools.md`).
+
+Five pilot interviews come before stage 6. Without a repeated task people would pay for, change course.
 
 ## Production-ready means
 All exit tests in CI; security checklist in `SECURITY.md` done; `THIRD_PARTY.md` complete; vendor terms confirmed in writing; errors logged without model content; upgrade and backup tested; one pilot team used it on real work.

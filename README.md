@@ -4,17 +4,18 @@ Build building models by prompt, using your own AI agent. Nothing changes withou
 
 Part of **Axiom Studio**: Axiom BIM (IFC auditing, separate repo), **Axiom Agents** (this repo), Axiom CAD-to-BIM (later).
 
-Status: stage 1 works locally: your own Claude Code proposes, you approve in the browser, you download IFC. 2D plan view only.
+Status: works locally. Ask your own Claude Code (inside the app or in your terminal), review the change in 3D, approve, export IFC.
 
 ## Run
 ```sh
 cd web && pnpm install && pnpm build
 cd ../server && uv sync && uv run python -m app.main   # open the printed link
 ```
-Then open "Connect your agent" in the app and run the command it shows. Data lives in `~/.axiom-agents` (`AXIOM_DATA_DIR`).
+Type a request in the agent console, or use the terminal command it shows. Data lives in `~/.axiom-agents` (`AXIOM_DATA_DIR`).
 
 | Read | For |
 |---|---|
+| [docs/NORMS.md](docs/NORMS.md) | Engineering knowledge and Kazakh and international norms |
 | [docs/PRD.md](docs/PRD.md) | What and for whom |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How it fits together |
 | [docs/ORCHESTRATION.md](docs/ORCHESTRATION.md) | Multi-agent coordinator, shared environment, tools |

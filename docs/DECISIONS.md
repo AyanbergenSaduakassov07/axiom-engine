@@ -24,6 +24,10 @@ On 2026-12-29 the owner asked the agent to finalize the stack and open decisions
 | 18 | Engine spike P0.5 is deferred; IfcOpenShell is used now | Operations do not depend on the engine; BIMCraft needs a review of its build scripts first |
 | 19 | First viewer is a 2D plan; 3D (ThatOpen) is next | Smallest view that makes approval meaningful |
 | 20 | No `ifcdiff` or DBOS until needed: the document diff and SQLite transactions cover stage 1 | Less code and fewer dependencies |
+| 21 | The in-app agent is our own small runner around the unmodified `claude -p`; Cezar's runners come with Codex | Stage 3 needed about 130 lines, not a Node sidecar |
+| 22 | UI: Axiom BIM theme, Revit/AutoCAD/Blender conventions, own three.js view | Owner asked for a familiar modelling platform |
+| 23 | Keep our own core; Bonsai and FreeCAD open our IFC; no GPL code in this repo | Research 2026-12-29; proposed, owner can reverse |
+| 24 | Norms come from versioned project packs with cited clauses and code checks, reusing Axiom BIM | A model's memory is not evidence |
 
 Decisions 17-20 were made by the agent while building (2026-12-29); the owner can reverse them.
 

@@ -1,10 +1,11 @@
 # Architecture
 
 ```
-web/ (React, TypeScript): history, plan view, approval panel
+web/ (React, TypeScript, three.js): project browser, 3D and plan views, properties, approval, agent console
         | HTTP + human token
 server/app (Python): main.py (API), store.py (revisions, proposals, events, SQLite),
-        model.py (typed elements and operations), ifc.py (IFC generation)
+        model.py (typed elements and operations), ifc.py (IFC generation),
+        runner.py (in-app `claude -p`, only Axiom's tools)
         ^
 server/app/mcp_server.py (stdio) <---- user's own agent
 Later: runner/ (Cezar runners), coordinator (ORCHESTRATION.md), revit-cloud, revit-live, autocad-live

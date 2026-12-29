@@ -13,3 +13,5 @@
 
 **Stop or change course if:** five interviews show no repeated task people would pay for; or eval pass rate stays under 70% after stage 2.
 | Existing IFC files cannot be edited, which pilots may need | Ask in interviews; add import as a read-only underlay first |
+| Norm text may not be licensed for storage or for sending to AI providers | Ask before building clause lookup; keep checks as our own code |
+| Unverified norm rules read as compliance | Label status on every result; a named engineer verifies |

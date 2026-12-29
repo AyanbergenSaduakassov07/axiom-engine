@@ -106,3 +106,33 @@ Nothing on this list or in `REPOS.md` has been installed or run.
 | floorplan2ifc | Research only |
 | mixdog, rust-sdk, bubbletea | Dropped: we write no Rust or Go |
 | xeokit | Dropped: AGPL |
+
+## A whole engineering team
+One shared server; each person runs their own agent on their own machine and plan.
+
+| Role | Can |
+|---|---|
+| Lead | Everything, including members and norm packs |
+| Modeller | Run agents, propose, comment |
+| Checker | Approve or reject proposals in their discipline |
+| Viewer | Look and export |
+
+- Every agent acts for one named person. The log records person, agent, model and version.
+- A project can require that the approver is not the person who asked (two-person check).
+- Claims are visible to everyone: who is changing which level or elements now.
+- Approvals wait in one review queue per discipline, with comments.
+- Needs before a team uses it: login, per-member tokens with scopes, Postgres, HTTPS. None of this is built.
+
+## Which tools supply what
+| Need | Take from | Form |
+|---|---|---|
+| Run Claude Code | built (`server/app/runner.py`) | own, about 130 lines |
+| Run Codex and others | Cezar `core/` runners, Agent Client Protocol | vendor or depend, stage 5 |
+| Claims, presence, warnings | AgentMash idea | rebuilt, stage 5 |
+| Durable runs and waiting for approval | DBOS | depend, stage 5 |
+| Task graph view | React Flow | depend, stage 5 |
+| Sessions shared across a team | HumanLayer ideas | ideas only |
+| Board | Vibe Kanban ideas | ideas only |
+| Roles, login | PyCasbin, Authlib, Keycloak | depend, stage 7 |
+
+Nothing in this table beyond the first row has been installed or tested.

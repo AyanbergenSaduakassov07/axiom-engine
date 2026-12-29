@@ -17,3 +17,5 @@ Before release: independent review of the server, runner and add-ins; no open hi
 
 ## Built in stage 1
 Loopback only; host header allow-list; per-run human token held in memory and required on every API call; MCP server has no approve, reject or undo tool; strict operation schemas; size limits on operations and elements. The MCP server and the web server share the SQLite file, so an agent with its own shell could still edit it (see "Trust" in `ORCHESTRATION.md`).
+
+In-app agent: started only by the token holder; no built-in tools; strict MCP config; curated environment; temporary working folder. The user's own Claude settings and hooks still load. The token is the only proof of a human: anyone with the printed link can approve.
