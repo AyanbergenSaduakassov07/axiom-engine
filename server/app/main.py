@@ -22,6 +22,7 @@ from app.providers import api_models, catalog
 from app.quantities import to_csv
 from app.quota import quota
 from app.runner import AgentRun, Connection, QueuedTask
+from app.sheets import parse_cut
 from app.store import Refused, Store
 
 WEB = Path(__file__).resolve().parents[2] / "web" / "dist"
@@ -118,10 +119,14 @@ def create_app(store: Store, token: str) -> FastAPI:
         return {"head": store.redo(project_id, body.head, user)}
 
     @api.get("/projects/{project_id}/dxf")
-    def dxf(project_id: str) -> Response:
-        return Response(
-            to_dxf(store.project(project_id)["model"]), media_type="image/vnd.dxf"
-        )
+    def dxf(project_id: str, cut: str | None = None) -> Response:
+        """`cut` is the section line x1,y1,x2,y2 in metres; default across the middle."""
+        try:
+            line = parse_cut(cut) if cut else None
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        p = store.project(project_id)
+        return Response(to_dxf(p["model"], p["name"], line), media_type="image/vnd.dxf")
 
     @api.get("/projects/{project_id}/csv")
     def csv_schedule(project_id: str) -> Response:
