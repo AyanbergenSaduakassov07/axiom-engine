@@ -40,7 +40,7 @@ Written by the AI that built the app, reading it as a civil engineer and as an A
 | Swarm runs one task at a time | Medium | Open |
 | Chat is lost on restart | Medium | Fixed: kept in `chat.sqlite` in the data folder; the agent itself does not remember the old conversation |
 | Usage totals and the swarm plan are lost on restart | Medium | Fixed: plan, totals and last caps are kept in `chat.sqlite`; a task that had not finished comes back queued |
-| No streaming of partial text | Medium | Open |
+| No streaming of partial text | Medium | Fixed for Claude Code and the API agent; Codex's JSON stream has no text deltas, so its reply appears when complete |
 | No spending cap per swarm | Medium | Fixed: max tasks and max tokens; no further task starts past either (a running task is not cut off) |
 | No evaluation set measuring whether agents model correctly | High | Started: two tasks (docs/EVALS.md); needs many more |
 

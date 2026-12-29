@@ -4,11 +4,13 @@ Started by the app as a child process. The key arrives in AXIOM_API_KEY and is n
 """
 
 import asyncio
+import http.client
 import json
 import logging
 import os
 import sys
 import urllib.request
+from collections.abc import Iterable
 
 from fastmcp import Client
 
@@ -20,26 +22,83 @@ from app.store import Store
 MAX_TURNS = 12
 
 
+def emit(event: dict) -> None:
+    sys.stdout.write(json.dumps(event) + "\n")
+    sys.stdout.flush()
+
+
 def say_usage(input_tokens: int, output_tokens: int) -> None:
     usage = {"input_tokens": input_tokens, "output_tokens": output_tokens}
-    sys.stdout.write(json.dumps({"type": "usage", "usage": usage}) + "\n")
+    emit({"type": "usage", "usage": usage})
 
 
 def say(kind: str, text: str) -> None:
-    sys.stdout.write(json.dumps({"axiom": kind, "text": text}) + "\n")
-    sys.stdout.flush()
+    emit({"axiom": kind, "text": text})
+
+
+def assemble(lines: Iterable[bytes]) -> dict:
+    """One answer from an SSE stream, saying each piece of text as it comes."""
+    text: list[str] = []
+    calls: dict[int, dict] = {}
+    usage, ended = {}, False
+    for raw in lines:
+        line = raw.decode().strip()
+        if not line.startswith("data:"):
+            continue
+        data = line.removeprefix("data:").strip()
+        if data == "[DONE]":
+            ended = True
+            break
+        chunk = json.loads(data)
+        if "error" in chunk:
+            raise ValueError(chunk["error"])
+        usage = chunk.get("usage") or usage
+        for choice in chunk.get("choices") or []:
+            ended = ended or bool(choice.get("finish_reason"))
+            delta = choice.get("delta") or {}
+            if piece := delta.get("content"):
+                text.append(piece)
+                emit({"type": "delta", "text": piece})
+            for part in delta.get("tool_calls") or []:
+                # some APIs send no index, only a new id for each call
+                new = len(calls) if part.get("id") else max(len(calls) - 1, 0)
+                index = part.get("index", new)
+                call = calls.setdefault(
+                    index,
+                    {"type": "function", "function": {"name": "", "arguments": ""}},
+                )
+                call |= {
+                    k: v
+                    for k, v in part.items()
+                    if k not in ("index", "function") and v
+                }
+                for key, value in (part.get("function") or {}).items():
+                    if key == "arguments":
+                        call["function"][key] += value or ""
+                    elif value:
+                        call["function"][key] = value
+    if not ended:  # half a tool call must never run
+        raise ValueError("the reply was cut off")
+    message = {"role": "assistant", "content": "".join(text) or None}
+    if calls:
+        message["tool_calls"] = list(calls.values())
+    return {"choices": [{"message": message}], "usage": usage}
 
 
 def chat(base_url: str, body: dict) -> dict:
     request = urllib.request.Request(
         base_url.rstrip("/") + "/chat/completions",
-        data=json.dumps(body).encode(),
+        data=json.dumps(
+            body | {"stream": True, "stream_options": {"include_usage": True}}
+        ).encode(),
         headers={"Content-Type": "application/json"},
     )
     if key := os.environ.get("AXIOM_API_KEY"):
         request.add_header("Authorization", f"Bearer {key}")
     with urllib.request.build_opener(NoRedirect).open(request, timeout=180) as response:
-        return json.load(response)
+        if response.headers.get_content_type() == "text/event-stream":
+            return assemble(response)
+        return json.load(response)  # an API that ignores "stream"
 
 
 async def run(base_url: str, model: str, effort: str, prompt: str) -> None:
@@ -88,6 +147,6 @@ if __name__ == "__main__":
     logging.disable(logging.WARNING)  # library notices would show up as agent errors
     try:
         asyncio.run(run(sys.argv[1], sys.argv[2], sys.argv[3], sys.stdin.read()))
-    except (OSError, KeyError, ValueError) as exc:
+    except (OSError, KeyError, ValueError, http.client.HTTPException) as exc:
         say("error", f"The API request failed: {exc}")
         sys.exit(1)

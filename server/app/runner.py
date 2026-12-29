@@ -156,6 +156,7 @@ class AgentRun:
         self.busy = False  # from launch until the run and its checks are over
         self.checking = False  # the agent has ended; its proposals are being checked
         self.stopped = ""  # why the current run was stopped early
+        self.partial = ""  # the reply being written; shown, never saved
         self._requeue_unfinished()
         # the agent's own session did not survive, so the first message must not wipe the chat
         self.restored = bool(self.lines)
@@ -168,7 +169,7 @@ class AgentRun:
         return {
             "running": self.running,
             "providers": providers.available(),
-            "lines": self.lines,
+            "lines": self._shown(),
             "plan": [{**t, "status": self._status(t)} for t in self.plan],
             "plan_project": self.plan_project,
             "spent": self.spent,
@@ -176,6 +177,20 @@ class AgentRun:
             "usage": self.usage,
             "info": self.info,
         }
+
+    def _shown(self) -> list[dict[str, Any]]:
+        with self._lines_lock:
+            text = self.partial.replace("**", "")
+            if not text:
+                return self.lines
+            text = self._mask(text)
+            if len(self.secret) >= 8:  # hold back a key that has only half arrived
+                for n in range(len(self.secret) - 1, 0, -1):
+                    if text.endswith(self.secret[:n]):
+                        text = text[:-n]
+                        break
+            line = {"kind": "agent", "text": text[:2000], "partial": True}
+            return [*self.lines, line]
 
     def _status(self, task: dict[str, Any]) -> str:
         """Derived from the proposals of the task's run, never from the model's revision."""
@@ -294,6 +309,7 @@ class AgentRun:
             keep = self.lines if resume or fresh or self.restored else []
             self.restored = False
             self.secret = using.api_key
+            self.partial = ""
             if planning:
                 self.spent = {"tasks": 0, "tokens": 0}
                 self._save()
@@ -412,6 +428,8 @@ class AgentRun:
 
     def _add(self, kind: str, text: str) -> None:
         with self._lines_lock:
+            if kind == "agent":  # the whole reply replaces its pieces
+                self.partial = ""
             line = {"kind": kind, "text": self._clean(text)}
             self._set_lines([*self.lines, line][-MAX_LINES:])
 
@@ -516,13 +534,17 @@ class AgentRun:
                     self._stop("spending cap", process)
             if process is not self.process:
                 return None
+            self.partial += providers.delta_of(raw)
             self.info = {**self.info, **providers.info_of(raw)}
-            if found := session_of(raw):
+            found = session_of(raw)  # on every Claude line, so save only a change
+            if found and self.session != (project_id, found):
                 self.session = (project_id, found)
                 self._save()
             for kind, text in providers.parse(raw):
                 reply += text + "\n" if kind == "agent" else ""
                 self._add(kind, text)
+        if process is self.process:
+            self.partial = ""  # cut off mid-reply
         if process.wait() != 0:
             self._add("error", f"The agent stopped with code {process.returncode}.")
             return None
