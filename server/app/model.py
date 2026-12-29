@@ -337,8 +337,17 @@ def _check(elements: dict[str, Any]) -> None:
 
 def diff(old: dict[str, Any], new: dict[str, Any]) -> dict[str, list[str]]:
     a, b = old["elements"], new["elements"]
+    changed = {k for k in a.keys() & b.keys() if a[k] != b[k]}
+
+    # level order sets elevation, so a level that changed place must show on the review card
+    def levels(elements: dict[str, Any], other: dict[str, Any]) -> list[str]:
+        return [k for k, v in elements.items() if v["type"] == "level" and k in other]
+
+    for before, after in zip(levels(a, b), levels(b, a), strict=True):
+        if before != after:
+            changed |= {before, after}
     return {
         "added": sorted(b.keys() - a.keys()),
-        "changed": sorted(k for k in a.keys() & b.keys() if a[k] != b[k]),
+        "changed": sorted(changed),
         "removed": sorted(a.keys() - b.keys()),
     }
