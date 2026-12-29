@@ -21,5 +21,5 @@ def test_dxf_has_walls_split_at_openings_and_opens_clean():
     msp = drawing.modelspace()
     assert len(msp.query('LWPOLYLINE[layer=="A-WALL"]')) == 2
     assert len(msp.query('ARC[layer=="A-DOOR"]')) == 1
-    assert len(msp.query("DIMENSION")) == 1
+    assert len(msp.query('DIMENSION[layer=="A-DIMS"]')) == 1
     assert not drawing.audit().errors

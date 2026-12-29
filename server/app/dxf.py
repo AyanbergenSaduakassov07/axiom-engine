@@ -8,6 +8,7 @@ import ezdxf
 from ezdxf.enums import TextEntityAlignment
 
 from app.model import stair_steps
+from app.sheets import Cut, add_sheets
 
 # layer name -> AutoCAD colour index
 LAYERS = {
@@ -15,11 +16,12 @@ LAYERS = {
 }  # fmt: skip
 
 
-def to_dxf(doc: dict[str, Any]) -> bytes:
+def to_dxf(doc: dict[str, Any], name: str = "", cut: Cut | None = None) -> bytes:
+    """Plans, elevations and one section (through `cut`, default the middle) on framed sheets."""
     drawing = ezdxf.new("R2018", setup=True)
     drawing.units = ezdxf.units.M
-    for name, colour in LAYERS.items():
-        drawing.layers.add(name, color=colour)
+    for layer, colour in LAYERS.items():
+        drawing.layers.add(layer, color=colour)
     msp = drawing.modelspace()
     elements = doc["elements"]
     levels = [k for k, e in elements.items() if e["type"] == "level"]
@@ -38,6 +40,7 @@ def to_dxf(doc: dict[str, Any]) -> bytes:
         dx = shift - left if shift is not None else 0.0
         _draw_level(msp, elements, level, dx, left)
         shift = dx + left + width + 5.0
+    add_sheets(drawing, doc, name, cut)
     stream = io.StringIO()
     drawing.write(stream)
     return stream.getvalue().encode()
