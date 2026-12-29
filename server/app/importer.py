@@ -10,7 +10,7 @@ import logging
 import math
 import re
 from collections import Counter
-from typing import Any
+from typing import Any, NamedTuple
 
 import ezdxf
 import ezdxf.recover
@@ -29,6 +29,11 @@ MAX_BYTES = 20 * 1024 * 1024
 FORMATS = ("ifc", "dxf")
 DEFAULT_THICKNESS = 0.2
 NEAR = 0.01  # metres: how far apart two drawn points may be and still meet
+# caps that keep the pairwise matching below cheap on a hostile file
+# outlines, door swings, axes or labels of one kind
+MAX_DRAWN = 2 * model.MAX_OPERATIONS
+MAX_IFC_ITEMS = 10 * model.MAX_OPERATIONS  # IFC elements, spaces or voids
+NOTE_LIMIT = 600  # what store.propose keeps
 ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 # layer name -> what is drawn on it; the first match wins
 LAYER_KINDS = (
@@ -52,9 +57,16 @@ class _Draft:
         self.used: set[int] = set()  # IFC entities already accounted for
         self.skipped: Counter[str] = Counter()
         self.notes: list[str] = []
+        # heights above the level that were lost
+        self.off_level: Counter[str] = Counter()
         self._numbers = itertools.count(1)
 
     def add(self, op: str, wanted: str | None = None, **fields: Any) -> str:
+        if len(self.ops) >= 4 * model.MAX_OPERATIONS:
+            raise Refused(
+                f"the file has too many objects; one import takes at most "
+                f"{model.MAX_OPERATIONS} changes"
+            )
         name = wanted if wanted and ID.fullmatch(wanted) else None
         while name is None or name in self.taken:
             name = f"imp_{op.split('.')[0]}{next(self._numbers)}"
@@ -74,6 +86,13 @@ class _Draft:
             )
 
 
+def _cap(count: int, what: str, limit: int) -> None:
+    if count > limit:
+        raise Refused(
+            f"too many {what} to import ({count}, at most {limit}); split the file"
+        )
+
+
 def _xy(point: Any) -> list[float]:
     return [round(float(point[0]), 4) + 0.0, round(float(point[1]), 4) + 0.0]
 
@@ -81,10 +100,17 @@ def _xy(point: Any) -> list[float]:
 # ---- IFC ----------------------------------------------------------------------------------------
 
 
-def _prism(product: Any, scale: float) -> tuple[np.ndarray, np.ndarray] | None:
-    """World coordinates (m) of a single extruded solid: its base ring and its far ring."""
-    # shortcut: only extrusions (with clippings) are read; BRep, mapped and multi-solid bodies
-    # are reported as skipped. Use ifcopenshell.geom if real files lose too much this way.
+class _Prism(NamedTuple):
+    base: np.ndarray  # world coordinates (m) of the outline
+    far: np.ndarray  # the same outline at the other end of the extrusion
+    holes: list[tuple[np.ndarray, np.ndarray] | None]  # profile voids; None: unreadable
+    booleans: int  # clippings and unions that are not applied
+
+
+def _prism(product: Any, scale: float) -> _Prism | None:
+    """A single extruded solid."""
+    # shortcut: only extrusions are read, without their booleans; BRep, mapped and multi-solid
+    # bodies are reported as skipped. Use ifcopenshell.geom if real files lose too much this way.
     shape = product.Representation
     bodies = [
         r
@@ -94,21 +120,43 @@ def _prism(product: Any, scale: float) -> tuple[np.ndarray, np.ndarray] | None:
     if not bodies or len(bodies[0].Items) != 1:
         return None
     item = bodies[0].Items[0]
+    seen: set[int] = set()
     while item.is_a("IfcBooleanResult"):
+        if item.id() in seen:  # an operand that leads back to itself
+            return None
+        seen.add(item.id())
         item = item.FirstOperand
     if not item.is_a("IfcExtrudedAreaSolid"):
         return None
-    ring = _profile(item.SweptArea)
+    area = item.SweptArea
+    ring = _profile(area)
     if ring is None:
         return None
+    inner = (
+        area.InnerCurves if area.is_a("IfcArbitraryProfileDefWithVoids") else []
+    )  # fmt: skip
+    _cap(len(inner), "holes in one outline", model.MAX_OPERATIONS)
     matrix = ifcopenshell.util.placement.get_local_placement(product.ObjectPlacement)
     if item.Position:
         matrix = matrix @ ifcopenshell.util.placement.get_axis2placement(item.Position)
-    base = np.array([[x, y, 0.0, 1.0] for x, y in ring])
     direction = np.array(item.ExtrudedDirection.DirectionRatios, dtype=float)
     offset = direction / np.linalg.norm(direction) * item.Depth
-    far = base + [*offset, 0.0]
-    return (matrix @ base.T).T[:, :3] * scale, (matrix @ far.T).T[:, :3] * scale
+
+    def ends(points: list) -> tuple[np.ndarray, np.ndarray]:
+        base = np.array([[x, y, 0.0, 1.0] for x, y in points])
+        far = base + [*offset, 0.0]
+        return (matrix @ base.T).T[:, :3] * scale, (matrix @ far.T).T[:, :3] * scale
+
+    holes = [_closed(curve) for curve in inner]
+    return _Prism(*ends(ring), [ends(h) if h else None for h in holes], len(seen))
+
+
+def _lose(draft: _Draft, kind: str, prism: _Prism, holes: bool = True) -> None:
+    """Count the detail of an imported solid that does not come along."""
+    if prism.booleans:
+        draft.skipped[f"{kind}: clipping or boolean cut not applied"] += prism.booleans
+    if holes and prism.holes:
+        draft.skipped[f"{kind}: hole in its outline"] += len(prism.holes)
 
 
 def _profile(profile: Any) -> list[tuple[float, float]] | None:
@@ -122,7 +170,11 @@ def _profile(profile: Any) -> list[tuple[float, float]] | None:
         return [tuple((m @ [x, y, 0.0, 1.0])[:2]) for x, y in ring]
     if not profile.is_a("IfcArbitraryClosedProfileDef"):
         return None
-    ring = _curve(profile.OuterCurve)
+    return _closed(profile.OuterCurve)
+
+
+def _closed(curve: Any) -> list[tuple[float, float]] | None:
+    ring = _curve(curve)
     if ring and len(ring) > 1 and math.dist(ring[0], ring[-1]) < 1e-6:
         ring = ring[:-1]
     return ring if ring and len(ring) >= 3 else None
@@ -130,17 +182,23 @@ def _profile(profile: Any) -> list[tuple[float, float]] | None:
 
 def _curve(curve: Any) -> list[tuple[float, float]] | None:
     if curve.is_a("IfcPolyline"):
-        return [tuple(p.Coordinates[:2]) for p in curve.Points]
+        points = curve.Points
+        if len(points) > MAX_DRAWN:  # far past any outline the model takes
+            return None
+        return [tuple(p.Coordinates[:2]) for p in points]
     if curve.is_a("IfcIndexedPolyCurve"):
         if any(s.is_a("IfcArcIndex") for s in curve.Segments or []):
             return None
-        return [tuple(p[:2]) for p in curve.Points.CoordList]
+        points = curve.Points.CoordList
+        if len(points) > MAX_DRAWN:
+            return None
+        return [tuple(p[:2]) for p in points]
     return None
 
 
-def _vertical(prism: tuple[np.ndarray, np.ndarray]) -> float | None:
+def _vertical(prism: _Prism) -> float | None:
     """Height of a prism extruded straight up or down, else None."""
-    step = prism[1][0] - prism[0][0]
+    step = prism.far[0] - prism.base[0]
     return float(abs(step[2])) if np.hypot(step[0], step[1]) < 0.001 else None
 
 
@@ -171,13 +229,13 @@ def _fill(base: np.ndarray, u: np.ndarray) -> float:
 
 
 def _ifc_wall(
-    draft: _Draft, wall: Any, level: str, height: float, scale: float
+    draft: _Draft, wall: Any, level: str, height: float, scale: float, ground: float
 ) -> str | None:
     prism = _prism(wall, scale)
     tall = _vertical(prism) if prism else None
     if not tall:
         return "no extruded body"
-    base = prism[0]
+    base = prism.base
     u = _direction(wall, base)
     if _fill(base, u) < 0.9:  # mitred ends pass, curved and L-shaped walls do not
         return "not a straight wall"
@@ -197,7 +255,10 @@ def _ifc_wall(
         fields["height"] = round(tall, 4)
     wall_id = draft.add("wall.create", wall.Name, **fields)
     draft.label(wall_id, "name", wall.Description)
-    floor = min(base[:, 2].min(), prism[1][:, 2].min())
+    _lose(draft, "IfcWall", prism)
+    floor = min(base[:, 2].min(), prism.far[:, 2].min())
+    if abs(floor - ground) > NEAR:
+        draft.off_level["wall base offset"] += 1
     for rel in wall.HasOpenings:
         _ifc_opening(
             draft,
@@ -230,7 +291,8 @@ def _ifc_opening(
     prism = _prism(hole, scale)
     if prism is None:
         return  # the unconsumed door or window is counted with the other elements
-    points = np.vstack(prism)
+    _lose(draft, "wall opening", prism)
+    points = np.vstack((prism.base, prism.far))
     along, z = points[:, :2] @ u, points[:, 2]
     kind = "door" if filler.is_a("IfcDoor") else "window"
     fields: dict[str, Any] = {
@@ -252,14 +314,21 @@ def _ifc_opening(
 
 
 def _ifc_area(
-    draft: _Draft, item: Any, level: str, _height: float, scale: float
+    draft: _Draft,
+    item: Any,
+    level: str,
+    height: float,
+    scale: float,
+    ground: float,
 ) -> str | None:
     """Slabs, roofs, spaces and columns: a vertical extrusion seen from above."""
     prism = _prism(item, scale)
     tall = _vertical(prism) if prism else None
     if not tall:
         return "no extruded body"
-    points = [_xy(p) for p in prism[0]]
+    points = [_xy(p) for p in prism.base]
+    z = np.concatenate((prism.base[:, 2], prism.far[:, 2]))
+    voids = [r.RelatedOpeningElement for r in getattr(item, "HasOpenings", ())]
     if item.is_a("IfcSlab"):
         kind = "roof" if item.PredefinedType == "ROOF" else "slab"
         element = draft.add(
@@ -270,9 +339,18 @@ def _ifc_area(
             thickness=round(tall, 4),
         )
         draft.label(element, "name", item.Description)
+        _lose(draft, "IfcSlab", prism, holes=False)
+        _ifc_slab_holes(draft, element, prism, voids, (z.min(), z.max()), scale)
+        # the model puts a floor's top at its level and a roof's top one storey higher
+        if abs(z.max() - (ground + (height if kind == "roof" else 0.0))) > NEAR:
+            draft.off_level[f"{kind} height"] += 1
+        return None
     elif item.is_a("IfcSpace"):
         name = str(item.LongName or item.Name or "Space")[:80]
         draft.add("space.create", item.Name, level=level, name=name, points=points)
+        _lose(draft, "IfcSpace", prism)
+        if abs(z.min() - ground) > NEAR:
+            draft.off_level["space height"] += 1
     else:  # column: the model has axis-aligned rectangles only
         xs, ys = sorted(p[0] for p in points), sorted(p[1] for p in points)
         w, d = xs[-1] - xs[0], ys[-1] - ys[0]
@@ -288,7 +366,42 @@ def _ifc_area(
             height=round(tall, 4),
         )
         draft.label(element, "name", item.Description)
+        _lose(draft, "IfcColumn", prism)
+        if voids:
+            draft.skipped["IfcColumn: opening"] += len(voids)
+        if abs(z.min() - ground) > NEAR:
+            draft.off_level["column base offset"] += 1
     return None
+
+
+def _ifc_slab_holes(
+    draft: _Draft,
+    slab: str,
+    prism: _Prism,
+    voids: list[Any],
+    faces: tuple[float, float],
+    scale: float,
+) -> None:
+    for ring in prism.holes:
+        if ring is None:
+            draft.skipped["IfcSlab: hole in its outline that is not straight"] += 1
+        else:
+            draft.add(
+                "opening.create", slab=slab, points=[_xy(p) for p in ring[0]]
+            )  # fmt: skip
+    for void in voids:
+        hole = _prism(void, scale)
+        if hole is None or not _vertical(hole):
+            draft.skipped["slab opening that could not be read"] += 1
+            continue
+        z = np.concatenate((hole.base[:, 2], hole.far[:, 2]))
+        if z.min() > faces[0] + NEAR or z.max() < faces[1] - NEAR:
+            draft.skipped["slab recess that does not go through"] += 1
+            continue
+        draft.add(
+            "opening.create", void.Name, slab=slab, points=[_xy(p) for p in hole.base]
+        )
+        _lose(draft, "slab opening", hole)
 
 
 def _ifc_grids(draft: _Draft, ifc: Any, scale: float) -> None:
@@ -317,9 +430,13 @@ def _storey_of(item: Any) -> Any:
     return parent if parent and parent.is_a("IfcBuildingStorey") else None
 
 
-def _ifc_levels(draft: _Draft, ifc: Any, scale: float) -> dict[int, tuple[str, float]]:
+def _ifc_levels(
+    draft: _Draft, ifc: Any, scale: float
+) -> dict[int, tuple[str, float, float]]:
+    """Storey id -> level id, level height, storey elevation in the file (m)."""
     storeys = sorted(ifc.by_type("IfcBuildingStorey"), key=lambda s: s.Elevation or 0.0)
     levels = {}
+    changed: list[tuple[float, float]] = []
     for storey, above in itertools.zip_longest(storeys, storeys[1:]):
         if above:
             height = ((above.Elevation or 0.0) - (storey.Elevation or 0.0)) * scale
@@ -331,10 +448,24 @@ def _ifc_levels(draft: _Draft, ifc: Any, scale: float) -> dict[int, tuple[str, f
             height = max((_vertical(p) or 0.0 for p in prisms), default=0.0) or 3.0
         fitted = round(min(max(height, 2.4), 12.0), 4)
         if abs(fitted - height) > NEAR:
-            draft.notes.append(f"a storey height of {height:.2f} m became {fitted:g} m")
+            changed.append((height, fitted))
         level = draft.add("level.create", storey.Name, height=fitted)
         draft.label(level, "name", storey.Name)
-        levels[storey.id()] = (level, fitted)
+        matrix = ifcopenshell.util.placement.get_local_placement(storey.ObjectPlacement)
+        ground = (
+            matrix[2, 3] if storey.ObjectPlacement else (storey.Elevation or 0.0)
+        ) * scale
+        levels[storey.id()] = (level, fitted, ground)
+    if len(changed) == 1:
+        draft.notes.append(
+            f"a storey height of {changed[0][0]:.2f} m became {changed[0][1]:g} m"
+        )
+    elif changed:
+        was = [h for h, _ in changed]
+        draft.notes.append(
+            f"{len(changed)} storey heights ({min(was):.2f} to {max(was):.2f} m) "
+            "were limited to 2.4 to 12 m"
+        )
     return levels
 
 
@@ -343,6 +474,13 @@ def _from_ifc(draft: _Draft, data: bytes) -> None:
     if not ifc.by_type("IfcProject"):
         raise Refused("could not read this as an IFC file")
     scale = ifcopenshell.util.unit.calculate_unit_scale(ifc)
+    for what, classes, limit in (
+        ("elements and spaces", ("IfcElement", "IfcSpace"), MAX_IFC_ITEMS),
+        ("voids", ("IfcRelVoidsElement",), MAX_IFC_ITEMS),
+        ("storeys", ("IfcBuildingStorey",), model.MAX_OPERATIONS),
+        ("grid axes", ("IfcGridAxis",), MAX_DRAWN),
+    ):
+        _cap(sum(len(ifc.by_type(c)) for c in classes), what, limit)
     levels = _ifc_levels(draft, ifc, scale)
     for item in ifc.by_type("IfcElement") + ifc.by_type("IfcSpace"):
         if item.is_a("IfcFeatureElement") or not (
@@ -356,9 +494,9 @@ def _from_ifc(draft: _Draft, data: bytes) -> None:
         if storey is None:
             reason = "not on a storey"
         else:
-            level, height = levels[storey.id()]
+            level, height, ground = levels[storey.id()]
             read = _ifc_wall if item.is_a("IfcWall") else _ifc_area
-            reason = read(draft, item, level, height, scale)
+            reason = read(draft, item, level, height, scale, ground)
         draft.used.add(item.id())
         if reason:
             draft.skipped[f"{item.is_a()}: {reason}"] += 1
@@ -366,6 +504,9 @@ def _from_ifc(draft: _Draft, data: bytes) -> None:
         if item.id() not in draft.used and not item.is_a("IfcFeatureElement"):
             draft.skipped[item.is_a()] += 1
     _ifc_grids(draft, ifc, scale)
+    if draft.off_level:
+        lost = ", ".join(f"{n} x {what}" for what, n in draft.off_level.items())
+        draft.notes.append(f"height above the level was dropped: {lost}")
 
 
 # ---- DXF ----------------------------------------------------------------------------------------
@@ -568,6 +709,15 @@ class _Drawing:
 
     def build(self, level: str) -> None:
         draft = self.draft
+        labels = sum(on in ("space", "grid") for on, _, _ in self.texts)
+        for count, what in (
+            (len(self.boxes) + len(self.glazing), "wall and window outlines"),
+            (len(self.doors), "door swings"),
+            (len(self.areas), "areas"),
+            (len(self.axes), "grid lines"),
+            (labels, "room and grid labels"),
+        ):
+            _cap(count, what, MAX_DRAWN)
         lines = _wall_lines(draft, self.boxes, self.glazing)
         leaves = 0
         for hinge, ends in self.doors:
@@ -600,6 +750,9 @@ class _Drawing:
 
     def build_areas(self, level: str) -> set[int]:
         used: set[int] = set()
+        names = [
+            (i, t, at) for i, (on, t, at) in enumerate(self.texts) if on == "space"
+        ]
         for kind, points in self.areas:
             ring = [_xy(p) for p in points]
             if kind == "column":
@@ -619,8 +772,8 @@ class _Drawing:
             elif kind == "space":
                 shape = shapely.Polygon(ring) if len(ring) >= 3 else shapely.Polygon()
                 name = "Room"
-                for index, (on, text, at) in enumerate(self.texts):
-                    if on == "space" and shape.covers(shapely.Point(at)):
+                for index, text, at in names:
+                    if shape.covers(shapely.Point(at)):
                         name = text[:80] or name
                         used.add(index)
                         break
@@ -685,7 +838,7 @@ def _from_dxf(draft: _Draft, data: bytes) -> None:
 # ---- shared -------------------------------------------------------------------------------------
 
 
-def _recentre(draft: _Draft) -> None:
+def _recentre(draft: _Draft, occupied: bool) -> None:
     """The model reaches 300 m from the origin; drawings in site coordinates are moved to it."""
     points = [
         p
@@ -695,12 +848,24 @@ def _recentre(draft: _Draft) -> None:
             *op.get("points", []),
         ]
     ]
-    if not any(abs(v) > 300 for p in points for v in p):
+    if not points:
         return
-    dx, dy = (math.floor(min(p[i] for p in points)) for i in (0, 1))
+    xy = np.array(points)
+    # the main cluster is what lies around the median; strays are left to be refused
+    near = np.abs(xy - np.median(xy, axis=0)).max(axis=1) <= model.MAX_COORD
+    cluster = xy[near] if near.any() else xy
+    if np.abs(cluster).max() <= model.MAX_COORD:
+        return
+    if occupied:
+        raise Refused(
+            "the file is drawn far from the origin and the model already has elements: "
+            "moving it would misalign the two. Import into an empty project, or move "
+            "the drawing to the model's coordinates first."
+        )
+    dx, dy = (int(v) for v in np.round((cluster.min(axis=0) + cluster.max(axis=0)) / 2))
     for p in points:  # the lists are the ones held by the operations
         p[0], p[1] = round(p[0] - dx, 4), round(p[1] - dy, 4)
-    draft.notes.append(f"moved by ({-dx}, {-dy}) m to be near the origin")
+    draft.notes.insert(0, f"moved by ({-dx}, {-dy}) m to be near the origin")
 
 
 def _accepted(draft: _Draft, doc: dict[str, Any]) -> list[dict[str, Any]]:
@@ -744,7 +909,7 @@ def parse(fmt: str, data: bytes, doc: dict[str, Any]) -> _Draft:
     draft = _Draft(set(doc["elements"]))
     try:
         (_from_ifc if fmt == "ifc" else _from_dxf)(draft, data)
-        _recentre(draft)
+        _recentre(draft, bool(doc["elements"]))
         draft.ops = _accepted(draft, doc)
     except Refused:
         raise
@@ -762,15 +927,16 @@ def propose_import(
     if any(p["state"] == "AWAITING_APPROVAL" for p in project["proposals"]):
         raise Refused("approve or reject the waiting proposal first")
     draft = parse(fmt, data, project["model"])
-    skipped = _summary(draft.skipped, 350)
+    # notes first (the move note leads); the skipped list takes whatever room is left
+    note = f"Imported from {fmt.upper()}."
+    note += "".join(f" Note: {n}." for n in draft.notes)
+    skipped = _summary(draft.skipped, max(NOTE_LIMIT - len(note) - 40, 0))
     if not draft.ops:
         raise Refused(
             "nothing in this file could be imported"
             + (f". Not imported: {skipped}" if skipped else "")
         )
-    note = f"Imported from {fmt.upper()}."
     note += f" Not imported: {skipped}." if skipped else " Nothing was skipped."
-    note += "".join(f" Note: {n}." for n in dict.fromkeys(draft.notes))
     proposal = store.propose(project_id, project["head"], draft.ops, author, note)
     return {
         "proposal_id": proposal["id"],
