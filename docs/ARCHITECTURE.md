@@ -21,7 +21,7 @@ SQLite + files (local). Postgres + object storage when team stage starts.
 An IFC copy per proposal is our "branch". No git worktrees for models.
 
 ## Operations (typed, one schema each)
-`level.create`, `wall.create|move|delete`, `slab.create`, `opening.create`, `door.create`, `window.create`, `space.create`, `roof.create`, `stair.create`, `column.create`, `property.set`. Lengths in metres, explicit. Unknown operation or field is rejected.
+`level.create`, `wall.create|move|delete`, `slab.create`, `opening.create`, `door.create`, `window.create`, `space.create`, `roof.create`, `stair.create`, `column.create`, `property.set`. Lengths in metres, explicit. Unknown operation or field is rejected. A new element carries a client `ref` that later operations may use.
 
 The same JSON drives every backend. Revit gets it through our C# command library; we do not rely on IFC import into Revit.
 
@@ -32,12 +32,14 @@ The same JSON drives every backend. Revit gets it through our C# command library
 `DRAFT -> CHECKED -> AWAITING_APPROVAL -> APPLIED -> VERIFIED` or `REJECTED | STALE | FAILED | UNCERTAIN`. One vocabulary everywhere. `UNCERTAIN` (a remote job timed out) is reconciled by ID, never blindly retried.
 
 ## Tables
-`project`, `revision(sha256, parent)`, `proposal(base_revision, operations, digest, state, author)`, `approval(digest, user)`, `receipt`, `event(sequence, actor, hash_prev)`, `token(scope)`. Later: `task`, `claim(scope, owner, epoch)`, `member`.
+`project`, `revision(sha256, parent)`, `proposal(base_revision, operations, digest, state, author, run_id, read_set, write_set)`, `approval(digest, user)`, `receipt`, `event(sequence, actor, hash_prev)`, `token(scope)`. Later: `task`, `claim(scope, owner, epoch)`, `member`.
 
 ## Launch mode
 The sidecar starts the user's installed CLI with only Axiom's MCP server (`--tools ""`, `--strict-mcp-config` for Claude), normalises events, and reports `unknown` where a provider exposes nothing. Curated child environment (no inherited secrets).
 
 ## Multi-agent (stage 5)
+Full design: [ORCHESTRATION.md](ORCHESTRATION.md). Several workers feed one combined proposal.
+
 Planner creates tasks with a scope (storey, discipline). A claim is taken before writing; overlapping claims queue. Workers run in parallel only on separate scopes. A different agent reviews. Durable steps and "wait for approval" use DBOS. At most two negotiation rounds, then a human decides.
 
 ## Backends

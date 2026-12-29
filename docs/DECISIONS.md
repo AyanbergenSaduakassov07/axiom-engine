@@ -16,5 +16,9 @@ On 2026-12-29 the owner asked the agent to finalize the stack and open decisions
 | 10 | Pascal editor is not the core | Lossy IFC |
 | 11 | Engine choice (IfcOpenShell or BIMCraft) is decided by spike P0.5 | BIMCraft covers roofs, stairs and agent control but is very new |
 | 12 | No open-source tool replaces Revit/AutoCAD for delivery (`ALTERNATIVES.md`) | Maturity, families, file formats |
+| 13 | Cezar and AgentMash are merged as one coordinator of ours, not as two forks (`ORCHESTRATION.md`) | Owner asked for the merge; agent chose the form |
+| 14 | Parallel workers produce one combined proposal and one approval | Separate proposals on one base make each other stale |
+| 15 | Proposals record author, run, read and write sets from stage 1 | Avoids a rewrite at stage 5 |
+| 16 | The free core is IfcOpenShell, ThatOpen and ezdxf; free Autodesk editions are not a product base | Licence and API limits |
 
 Supersedes the old spec's Rust core (`reference/spec-v1`).

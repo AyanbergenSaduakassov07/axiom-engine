@@ -4,12 +4,13 @@ Build building models by prompt, using your own AI agent. Nothing changes withou
 
 Part of **Axiom Studio**: Axiom BIM (IFC auditing, separate repo), **Axiom Agents** (this repo), Axiom CAD-to-BIM (later).
 
-Status: planning complete, no code yet.
+Status: planning complete; skeleton only (P0), no features.
 
 | Read | For |
 |---|---|
 | [docs/PRD.md](docs/PRD.md) | What and for whom |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How it fits together |
+| [docs/ORCHESTRATION.md](docs/ORCHESTRATION.md) | Multi-agent coordinator, shared environment, tools |
 | [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | Technical requirements |
 | [docs/REPOS.md](docs/REPOS.md) | Open source we reuse, licences |
 | [docs/PLAN.md](docs/PLAN.md) | Stages and exit tests |

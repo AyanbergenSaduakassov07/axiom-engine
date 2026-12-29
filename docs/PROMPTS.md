@@ -11,11 +11,11 @@ Read ALTERNATIVES.md. In a scratch directory outside the repo, build BIMCraft at
 Done when: a table and a recommendation are recorded in DECISIONS.md (decision 11). Keep our operation schema independent of the winner.
 
 ## P1 Model store and operations
-Build `server/engine`: project, revision (file + sha256 + parent), typed operations (Pydantic, `extra="forbid"`, strict) for level, wall, slab, opening, door, window, space, property. Apply to a copy with `ifcopenshell.api`. Start from `../axiom-bim-dev/src/axiom/authoring.py` (read and copy; do not modify that repo). Check library docs first.
+Build `server/engine`: project, revision (file + sha256 + parent), typed operations (Pydantic, `extra="forbid"`, strict) for level, wall, slab, opening, door, window, space, property. New elements take a client `ref` usable by later operations. Apply to a copy with `ifcopenshell.api`. Start from `../axiom-bim-dev/src/axiom/authoring.py` (read and copy; do not modify that repo). Check library docs first.
 Done when: tests build a two-room house that passes IFC schema validation; unknown fields and negative sizes are rejected.
 
 ## P2 Proposals
-Build the core loop in ARCHITECTURE.md: digest, states, approve, reject, stale, idempotent apply, receipt, hash-chained events. Write failing tests first: self-approval by agent token, altered digest, stale base, double apply, crash between apply and receipt.
+Build the core loop in ARCHITECTURE.md (proposals store author, run_id, read set, write set; the approval secret follows "Trust" in ORCHESTRATION.md): digest, states, approve, reject, stale, idempotent apply, receipt, hash-chained events. Write failing tests first: self-approval by agent token, altered digest, stale base, double apply, crash between apply and receipt.
 Done when: all five refuse or recover correctly.
 
 ## P3 MCP server
@@ -39,7 +39,7 @@ Read the APS samples in REPOS.md and `reference/research/research-bim.md` sectio
 Done when: a downloaded `.rvt` exists and the run report lists created element IDs. If blocked, write exactly where.
 
 ## P8 Multi-agent
-Tasks, claims with fencing epoch, DBOS workflow (plan, work, review, wait for approval), Codex runner. Compare with single agent on the eval set.
+Read ORCHESTRATION.md. Composer first (several batches, one proposal), then tasks, claims with fencing epoch, DBOS workflow (plan, work, review, wait for approval), Codex runner. Compare with single agent on the eval set.
 Done when: overlapping claims are serialised; comparison table recorded in DECISIONS.md.
 
 ## P9 Review (run after each stage, different agent from the author)
