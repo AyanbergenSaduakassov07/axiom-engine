@@ -5,12 +5,15 @@ export type Element = {
   start?: Point
   at?: Point
   depth?: number
+  angle?: number
   end?: Point
   points?: Point[]
   wall?: string
+  slab?: string
   offset?: number
   width?: number
   thickness?: number
+  wall_type?: string
   height?: number
   sill?: number
   name?: string
@@ -25,7 +28,11 @@ export type Proposal = {
   note: string
   diff: Diff
   result: Model
+  operations: unknown[]
+  checks: AutoCheck | null
 }
+export type Finding = { rule: string; status: string; element: string | null; message: string }
+export type AutoCheck = { status: string; reason?: string; note: string; new_total?: number; new?: Finding[] }
 export type Project = {
   id: string
   name: string

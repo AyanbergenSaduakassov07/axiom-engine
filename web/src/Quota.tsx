@@ -3,7 +3,7 @@ import { get } from './api'
 
 type Window = { window: string; used: number; resets: string }
 
-/** What is left of your own plan, as Claude Code or Codex reports it. Refreshes every minute. */
+/** What is left of your own plan, as Claude Code or Codex reports it. Refreshes every five minutes and after a run. */
 export default function Quota({ provider, running }: { provider: string; running: boolean }) {
   const [all, setAll] = useState<Record<string, Window[]>>()
   const supported = provider === 'claude' || provider === 'codex'
@@ -12,7 +12,7 @@ export default function Quota({ provider, running }: { provider: string; running
     if (!supported || running) return
     const read = () => get<Record<string, Window[]>>('/agent/quota').then(setAll).catch(() => setAll({}))
     read()
-    const timer = setInterval(read, 60_000)
+    const timer = setInterval(read, 300_000)
     return () => clearInterval(timer)
   }, [supported, running])
 

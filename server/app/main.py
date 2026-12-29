@@ -3,6 +3,8 @@
 import json
 import secrets
 import shlex
+import signal
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 
@@ -19,9 +21,11 @@ from app.config import data_dir
 from app.dxf import to_dxf
 from app.importer import MAX_BYTES, propose_import
 from app.providers import api_models, catalog
+from app.quantities import to_csv
 from app.quota import quota
-from app.runner import AgentRun, Connection
+from app.runner import AgentRun, Connection, QueuedTask
 from app.store import Refused, Store
+from app.wall_types import WALL_TYPES, thickness
 
 WEB = Path(__file__).resolve().parents[2] / "web" / "dist"
 
@@ -46,6 +50,14 @@ class Prompt(Connection):
 class RunTask(Connection):
     project_id: str = Field(pattern=r"^[a-f0-9]{32}$")
     index: int
+    max_tasks: int = Field(default=0, ge=0, le=1000)  # 0: no cap
+    max_tokens: int = Field(default=0, ge=0)
+
+
+class EditPlan(Connection):
+    project_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    done: int
+    tasks: list[QueuedTask] = Field(max_length=10)
 
 
 class Edit(BaseModel):
@@ -83,6 +95,13 @@ def create_app(store: Store, token: str) -> FastAPI:
             "command": f"claude mcp add axiom -e AXIOM_DATA_DIR={shlex.quote(data)} -- {run}",
             "json": json.dumps({"mcpServers": {"axiom": config}}, indent=2),
         }
+
+    @api.get("/wall-types")
+    def wall_types() -> list[dict]:
+        return [
+            {"id": k, "name": name, "thickness": thickness(k)}
+            for k, (name, _) in WALL_TYPES.items()
+        ]
 
     @api.get("/projects")
     def projects() -> list[dict]:
@@ -130,6 +149,12 @@ def create_app(store: Store, token: str) -> FastAPI:
             propose_import, store, project_id, fmt, bytes(data), user
         )
 
+    @api.get("/projects/{project_id}/csv")
+    def csv_schedule(project_id: str) -> Response:
+        p = store.project(project_id)
+        data = to_csv(p["name"], p["head"], p["model"])
+        return Response(data, media_type="text/csv")
+
     @api.post("/projects/{project_id}/edit")
     def edit(project_id: str, body: Edit, user: Human) -> dict:
         """The human draws directly: same checks and log as an agent proposal, approved at once."""
@@ -159,6 +184,14 @@ def create_app(store: Store, token: str) -> FastAPI:
     @api.post("/proposals/{proposal_id}/reject")
     def reject(proposal_id: str, user: Human) -> dict:
         return store.reject(proposal_id, user)
+
+    @api.post("/proposals/{proposal_id}/rebase")
+    def rebase(proposal_id: str, user: Human) -> dict:
+        return store.rebase(proposal_id, user)
+
+    @api.get("/projects/{project_id}/events")
+    def events(project_id: str) -> dict:
+        return {"events": store.events(project_id), "broken_at": store.verify_events()}
 
     agent = AgentRun(store.path.parent)
 
@@ -190,8 +223,19 @@ def create_app(store: Store, token: str) -> FastAPI:
         if any(p["state"] == "AWAITING_APPROVAL" for p in proposals):
             raise HTTPException(409, "approve or reject the waiting proposal first")
         try:
-            agent.run_task(body.project_id, body.index, body)
+            agent.run_task(
+                body.project_id, body.index, body, body.max_tasks, body.max_tokens
+            )
         except (ValueError, OSError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return agent.state()
+
+    @api.post("/agent/plan/edit")
+    def agent_plan_edit(body: EditPlan) -> dict:
+        tasks = [t.model_dump() for t in body.tasks]
+        try:
+            agent.edit_plan(body.project_id, body.done, tasks, body)
+        except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
         return agent.state()
 
@@ -229,7 +273,14 @@ def create_app(store: Store, token: str) -> FastAPI:
         agent.cancel()
         return agent.state()
 
-    app = FastAPI(title="Axiom Agents", docs_url=None, redoc_url=None)
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        yield
+        agent.cancel()  # agents run in their own process group, so Ctrl-C misses them
+
+    app = FastAPI(
+        title="Axiom Agents", docs_url=None, redoc_url=None, lifespan=lifespan
+    )
     app.include_router(api)
 
     @app.exception_handler(RequestValidationError)
@@ -265,6 +316,8 @@ def main() -> None:
     import uvicorn
 
     token = secrets.token_urlsafe(32)
+    if hasattr(signal, "SIGHUP"):  # a closed terminal must also stop the agent
+        signal.signal(signal.SIGHUP, lambda *_: signal.raise_signal(signal.SIGTERM))
     # printed, never written to disk
     print(f"Open http://127.0.0.1:8765/#token={token}", flush=True)
     uvicorn.run(

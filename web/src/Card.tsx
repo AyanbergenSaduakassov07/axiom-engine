@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { get, request, type Element, type Model, type Proposal } from './api'
+import { get, request, type AutoCheck, type Element, type Finding, type Model, type Proposal } from './api'
+import { labels, readable } from './label'
 
 type CheckResult = {
   status: string
@@ -8,7 +9,34 @@ type CheckResult = {
   rules?: number
   counts?: Record<string, number>
   total_findings?: number
-  findings?: { rule: string; status: string; element: string | null; message: string }[]
+  findings?: Finding[]
+}
+
+function Findings({ found }: { found?: Finding[] }) {
+  return (
+    <ul>
+      {found?.map((f, i) => (
+        <li key={i}>
+          <strong>{f.status}</strong> {f.element} {f.rule.replace('KZ-NORM-', '')}: {f.message}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** What the server's own check said. It informs the decision; it never makes it. */
+function Automatic({ checks }: { checks: AutoCheck }) {
+  return (
+    <div className="checks">
+      <p>
+        {checks.status === 'done'
+          ? `Automatic draft norm check: ${checks.new_total} new problems.`
+          : `Norms UNKNOWN: ${checks.reason}`}
+      </p>
+      <Findings found={checks.new} />
+      <p className="muted">{checks.note}</p>
+    </div>
+  )
 }
 
 function Checks({ proposalId }: { proposalId: string }) {
@@ -44,13 +72,7 @@ function Checks({ proposalId }: { proposalId: string }) {
               ? `${result.rules} rules: ${result.total_findings} problems, ${result.counts?.pass ?? 0} passed, ${result.counts?.insufficient_data ?? 0} need data, ${result.counts?.not_evaluated ?? 0} not evaluated.`
               : `Not checked: ${result.reason}`}
           </p>
-          <ul>
-            {result.findings?.map((f, i) => (
-              <li key={i}>
-                <strong>{f.status}</strong> {f.element} {f.rule.replace('KZ-NORM-', '')}: {f.message}
-              </li>
-            ))}
-          </ul>
+          <Findings found={result.findings} />
           <p className="muted">{result.note}</p>
         </>
       )}
@@ -58,24 +80,46 @@ function Checks({ proposalId }: { proposalId: string }) {
   )
 }
 
-const describe = (el: Element) =>
+type Names = Record<string, string>
+
+const describe = (el: Element, names: Names) =>
   Object.entries(el)
-    .filter(([key]) => key !== 'type')
-    .map(([key, value]) => `${key} ${JSON.stringify(value)}`)
+    .filter(([key]) => key !== 'type' && key !== 'name')
+    .map(([key, value]) => `${key} ${readable(key, value, names)}`)
     .join(', ')
 
-function changes(before: Element, after: Element) {
+function changes(before: Element, after: Element, names: Names) {
   const keys = new Set([...Object.keys(before), ...Object.keys(after)]) as Set<keyof Element>
   return [...keys]
     .filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]))
-    .map((k) => `${k}: ${JSON.stringify(before[k]) ?? 'unset'} → ${JSON.stringify(after[k]) ?? 'unset'}`)
+    .map((k) => `${k}: ${readable(k, before[k], names)} → ${readable(k, after[k], names)}`)
     .join('; ')
 }
 
 export default function Card({ proposal, before, head, run }: { proposal: Proposal; before: Model; head: number; run: (a: () => Promise<unknown>) => void }) {
   const stale = proposal.base !== head
+  const names = labels({ ...before.elements, ...proposal.result.elements })
+  const reject = () => run(() => request(`/proposals/${proposal.id}/reject`, {}))
+  // its diff was against an older model, so it is not shown against this one
+  if (proposal.state === 'STALE')
+    return (
+      <section className="card" aria-label="Out of date proposal">
+        <h2>Proposal: out of date, not applied</h2>
+        {proposal.note && <p>{proposal.note}</p>}
+        <p>
+          The model changed after this was proposed ({proposal.diff.added.length} added, {proposal.diff.changed.length} changed,{' '}
+          {proposal.diff.removed.length} removed). Rebase makes a new proposal to review, if the change still does exactly the same.
+        </p>
+        <div className="actions">
+          <button className="primary" onClick={() => run(() => request(`/proposals/${proposal.id}/rebase`, {}))}>
+            Rebase
+          </button>
+          <button onClick={reject}>Dismiss</button>
+        </div>
+      </section>
+    )
   return (
-    <section className="card">
+    <section className="card" aria-label="Proposal waiting for approval">
       <h2>Proposal: not applied</h2>
       {proposal.note && <p>{proposal.note}</p>}
       {(['added', 'changed', 'removed'] as const).map((kind) =>
@@ -88,9 +132,9 @@ export default function Card({ proposal, before, head, run }: { proposal: Propos
               {proposal.diff[kind].map((id) => {
                 const el = (kind === 'removed' ? before : proposal.result).elements[id]
                 return (
-                  <li key={id}>
-                    <strong>{id}</strong> ({el.type}){' '}
-                    {kind === 'changed' ? changes(before.elements[id], el) : describe(el)}
+                  <li key={id} className={kind}>
+                    <strong title={`id ${id}`}>{names[id]}</strong>{' '}
+                    {kind === 'changed' ? changes(before.elements[id], el, names) : describe(el, names)}
                   </li>
                 )
               })}
@@ -98,12 +142,15 @@ export default function Card({ proposal, before, head, run }: { proposal: Propos
           </details>
         ) : null,
       )}
+      {proposal.checks && <Automatic checks={proposal.checks} />}
       <Checks proposalId={proposal.id} />
-      {stale && <p>Out of date: the model changed.</p>}
-      <button className="primary" disabled={stale} onClick={() => run(() => request(`/proposals/${proposal.id}/approve`, { digest: proposal.digest }))}>
-        Approve
-      </button>
-      <button onClick={() => run(() => request(`/proposals/${proposal.id}/reject`, {}))}>Reject</button>
+      <div className="actions">
+        {stale && <p role="alert">Out of date: the model changed.</p>}
+        <button className="primary" disabled={stale} onClick={() => run(() => request(`/proposals/${proposal.id}/approve`, { digest: proposal.digest }))}>
+          Approve
+        </button>
+        <button onClick={reject}>Reject</button>
+      </div>
     </section>
   )
 }

@@ -6,6 +6,7 @@ import Card from './Card'
 import Dock from './Dock'
 import Harness from './Harness'
 import Icon, { type IconName } from './Icon'
+import { labels } from './label'
 import Options from './Options'
 import { SIZES } from './sizes'
 import Properties from './Properties'
@@ -22,9 +23,16 @@ const TOOLS: { tool: Tool; label: string; keys: string; icon: IconName }[] = [
   { tool: 'door', label: 'Door', keys: 'DR', icon: 'door' },
   { tool: 'window', label: 'Window', keys: 'WN', icon: 'window' },
   { tool: 'column', label: 'Column', keys: 'CL', icon: 'column' },
+  { tool: 'beam', label: 'Beam', keys: 'BM', icon: 'beam' },
+  { tool: 'stair', label: 'Stair', keys: 'ST', icon: 'stair' },
   { tool: 'axis', label: 'Axis', keys: 'GR', icon: 'axis' },
   { tool: 'move', label: 'Move', keys: 'MV', icon: 'move' },
   { tool: 'copy', label: 'Copy', keys: 'CO', icon: 'copy' },
+  { tool: 'rotate', label: 'Rotate', keys: 'RO', icon: 'rotate' },
+  { tool: 'mirror', label: 'Mirror', keys: 'MM', icon: 'mirror' },
+  { tool: 'offset', label: 'Offset', keys: 'OF', icon: 'offset' },
+  { tool: 'trim', label: 'Trim', keys: 'TR', icon: 'trim' },
+  { tool: 'opening', label: 'Opening', keys: 'OP', icon: 'opening' },
   { tool: 'measure', label: 'Measure', keys: 'DI', icon: 'measure' },
 ]
 const HINTS: Partial<Record<Tool, string>> = {
@@ -34,8 +42,17 @@ const HINTS: Partial<Record<Tool, string>> = {
   move: 'Select an element, click a base point, then the target.',
   copy: 'Select an element, click a base point, then where the copy goes.',
   measure: 'Click two points to measure.',
+  offset: 'Select a wall, beam or axis, then click the side for the parallel copy.',
+  trim: 'Click two walls to trim or extend them into a corner.',
+  opening: 'Click two opposite corners of a hole in a slab or roof.',
+  beam: 'Click the two ends of a beam.',
+  stair: 'Click the bottom of the stair, then the top.',
+  rotate: 'Select an element, click the centre, then type degrees and press Enter, or click a direction.',
+  mirror: 'Select an element, click two points of the mirror axis. A copy is made; Alt-click the second to flip the original.',
 }
-const TYPES = ['wall', 'door', 'window', 'column', 'slab', 'roof', 'space', 'grid']
+// Revit's split: what creates elements, and what acts on them. A tool not listed here is a Build tool.
+const EDIT_TOOLS: Tool[] = ['select', 'move', 'copy', 'rotate', 'mirror', 'offset', 'trim', 'measure']
+const TYPES = ['wall', 'door', 'window', 'column', 'beam', 'stair', 'slab', 'roof', 'opening', 'space', 'grid']
 
 const startTheme = (): Theme =>
   (localStorage.getItem('axiom-theme') as Theme) ?? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
@@ -101,6 +118,11 @@ export default function App() {
   // a newer proposal must never slide under the Approve button
   const waiting = pending.find((p) => p.id === pinned) ?? pending.at(-1)
   if (waiting && waiting.id !== pinned) setPinned(waiting.id)
+  // newest first: a stale one with a newer twin was already rebased
+  const stale = project?.proposals.find(
+    (p, i, all) => p.state === 'STALE' && !all.slice(0, i).some((q) => JSON.stringify(q.operations) === JSON.stringify(p.operations)),
+  )
+  const card = waiting ?? stale
 
   const preview = Boolean(waiting && showAfter)
   const shown = preview ? waiting!.result : (project?.model ?? { elements: {} })
@@ -108,6 +130,7 @@ export default function App() {
   const levels = elements.filter(([, el]) => el.type === 'level')
   const level = levels.some(([id]) => id === activeLevel) ? activeLevel : (levels[0]?.[0] ?? 'L1')
   const selection = shown.elements[picked]
+  const names = labels(shown.elements)
 
   /** Hand edits go through the same validation and log as agent proposals. */
   const edit = (operation: Record<string, unknown>) => {
@@ -115,7 +138,7 @@ export default function App() {
     if (waiting) return setError('Approve or reject the waiting proposal before drawing.')
     if (drawing.current) return setError('Still saving the last element; click again.')
     drawing.current = true
-    const operations = levels.length || !String(operation.op).match(/^(wall|column)/) ? [operation] : [{ op: 'level.create', id: 'L1' }, operation]
+    const operations = levels.length || !String(operation.op).match(/^(wall|column|beam|stair)/) ? [operation] : [{ op: 'level.create', id: 'L1' }, operation]
     run(() => request(`/projects/${project.id}/edit`, { base: project.head, operations })).then(() => (drawing.current = false))
   }
 
@@ -135,7 +158,7 @@ export default function App() {
 
   const remove = () => {
     if (!selection || selection.type === 'level') return
-    const hosted = elements.filter(([, el]) => el.wall === picked).map(([id]) => id)
+    const hosted = elements.filter(([, el]) => el.wall === picked || el.slab === picked).map(([id]) => id)
     if (!project || waiting) return setError('Approve or reject the waiting proposal before drawing.')
     const operations = [...hosted, picked].map((id) => ({ op: 'element.delete', id }))
     run(() => request(`/projects/${project.id}/edit`, { base: project.head, operations }))
@@ -146,7 +169,7 @@ export default function App() {
 
   const redo = () => project && run(() => request(`/projects/${project.id}/redo`, { head: project.head }))
 
-  const download = async (format: 'ifc' | 'dxf') => {
+  const download = async (format: 'ifc' | 'dxf' | 'csv') => {
     const blob = await (await request(`/projects/${project!.id}/${format}`)).blob()
     const link = document.createElement('a')
     link.href = URL.createObjectURL(blob)
@@ -193,6 +216,13 @@ export default function App() {
     addEventListener('keydown', keys)
     return () => removeEventListener('keydown', keys)
   })
+
+  const toolButton = (t: (typeof TOOLS)[number]) => (
+    <button key={t.tool} className="big" aria-pressed={tool === t.tool} aria-keyshortcuts={t.keys === 'Esc' ? 'Escape' : t.keys.split('').join(' ')} title={`${t.label} (${t.keys})`} onClick={() => (setTool(t.tool), setPlan(true))}>
+      <Icon name={t.icon} size={22} />
+      {t.label}
+    </button>
+  )
 
   return (
     <div className="app" data-dock={dock.mode} style={{ '--side': `${dock.size}px` } as CSSProperties}>
@@ -246,6 +276,9 @@ export default function App() {
         <button disabled={!project?.head} title="2D drawing for AutoCAD and other CAD tools" onClick={() => run(() => download('dxf'))}>
           <Icon name="export" size={15} /> CAD (DXF)
         </button>
+        <button disabled={!project?.head} title="Quantities schedule (ведомость объёмов) as a spreadsheet" onClick={() => run(() => download('csv'))}>
+          <Icon name="export" size={15} /> Quantities (CSV)
+        </button>
         <button aria-label={theme === 'dark' ? 'Light theme' : 'Dark theme'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
           <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={15} />
         </button>
@@ -253,15 +286,11 @@ export default function App() {
 
       <div className="ribbon" role="toolbar" aria-label="Tools">
         <div role="group" aria-label="Build">
-          {TOOLS.map((t) => (
-            <button key={t.tool} className="big" aria-pressed={tool === t.tool} title={`${t.label} (${t.keys})`} onClick={() => (setTool(t.tool), setPlan(true))}>
-              <Icon name={t.icon} size={22} />
-              {t.label}
-            </button>
-          ))}
+          {TOOLS.filter((t) => !EDIT_TOOLS.includes(t.tool)).map(toolButton)}
           <small>Build</small>
         </div>
         <div role="group" aria-label="Modify">
+          {TOOLS.filter((t) => EDIT_TOOLS.includes(t.tool)).map(toolButton)}
           <button className="big" title="Delete (Del)" disabled={!selection} onClick={remove}>
             <Icon name="trash" size={22} />
             Delete
@@ -312,15 +341,15 @@ export default function App() {
             <li key={id}>
               <details open={id === level}>
                 <summary className={id === level ? 'active' : ''} onClick={() => setActiveLevel(id)}>
-                  {info.name ?? id}
+                  {info.name ?? id.replace(/^L(\d+)$/, 'Level $1')}
                 </summary>
                 <ul>
                   {elements
-                    .filter(([, el]) => (el.level ?? shown.elements[el.wall ?? '']?.level) === id)
+                    .filter(([, el]) => (el.level ?? shown.elements[el.wall ?? el.slab ?? '']?.level) === id)
                     .map(([child, el]) => (
                       <li key={child}>
-                        <button aria-current={child === picked} onClick={() => (setPicked(child), setActiveLevel(id))}>
-                          <span className="kind">{el.type}</span> {el.name ?? child}
+                        <button title={`${el.type}, id ${child}`} aria-current={child === picked} onClick={() => (setPicked(child), setActiveLevel(id))}>
+                          {names[child]}
                         </button>
                       </li>
                     ))}
@@ -329,17 +358,26 @@ export default function App() {
             </li>
           ))}
         </ul>
-        <ul className="tree">
-          {elements
-            .filter(([, el]) => el.type === 'grid')
-            .map(([id, el]) => (
-              <li key={id}>
-                <button aria-current={id === picked} onClick={() => setPicked(id)}>
-                  <span className="kind">axis</span> {el.name}
-                </button>
-              </li>
-            ))}
-        </ul>
+        {elements.some(([, el]) => el.type === 'grid') && (
+          <ul className="tree">
+            <li>
+              <details open>
+                <summary>Grids</summary>
+                <ul>
+                  {elements
+                    .filter(([, el]) => el.type === 'grid')
+                    .map(([id]) => (
+                      <li key={id}>
+                        <button title={`axis, id ${id}`} aria-current={id === picked} onClick={() => setPicked(id)}>
+                          {names[id]}
+                        </button>
+                      </li>
+                    ))}
+                </ul>
+              </details>
+            </li>
+          </ul>
+        )}
         <div className="panel-title">Properties</div>
         {selection && selection.type !== 'level' ? (
           <Properties id={picked} element={selection} onChange={change} />
@@ -384,6 +422,11 @@ export default function App() {
           ) : (
             <Viewport model={shown} before={project?.model} diff={preview ? waiting!.diff : undefined} view={view} fit={fit} nav={nav} theme={theme} hidden={hidden} selected={picked} onSelect={setPicked} />
           )}
+          {project && !elements.some(([, el]) => el.type !== 'level') && (
+            <p className="empty">
+              Empty model. Press <kbd>WA</kbd> to draw a wall, <kbd>GR</kbd> to set out axes, or describe the building to an agent.
+            </p>
+          )}
           {error && (
             <p role="alert" className="toast">
               {error} <button onClick={() => setError('')}>Dismiss</button>
@@ -393,11 +436,11 @@ export default function App() {
       </main>
 
       <Dock dock={dock}>
-        <Harness projectId={project?.id ?? ''} connect={connect} selection={picked}>
-          {waiting && (
+        <Harness projectId={project?.id ?? ''} connect={connect} selection={selection ? picked : ''}>
+          {card && (
             <>
-              <Card proposal={waiting} before={project!.model} head={project!.head} run={run} />
-              {pending.length > 1 && (
+              <Card proposal={card} before={project!.model} head={project!.head} run={run} />
+              {waiting && pending.length > 1 && (
                 <button onClick={() => setPinned(pending[(pending.indexOf(waiting) + 1) % pending.length].id)}>
                   Next proposal ({pending.length} waiting)
                 </button>

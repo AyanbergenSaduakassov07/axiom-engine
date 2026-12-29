@@ -2,14 +2,17 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { get, request } from './api'
 import Icon from './Icon'
 import Quota from './Quota'
+import { waitsFor } from './waits'
+import SwarmPlan, { type Task } from './SwarmPlan'
 
 type Line = { kind: string; text: string }
 type Model = { id: string; label: string; efforts: string[]; context: number | null }
 type Provider = { id: string; installed: boolean; models: Model[]; note: string }
 type Info = { model?: string; effort?: string; context_used?: number; context_window?: number | null; limit?: { status?: string; rateLimitType?: string; resetsAt?: number; utilization?: number } }
-type Task = { title: string; prompt: string; complexity: string; discipline: string; status: string }
-type State = { running: boolean; providers: Provider[]; lines: Line[]; plan: Task[]; plan_project: string; info?: Info; usage?: Record<string, { input: number; output: number; cost_usd: number }> }
-type Project = { head: number; proposals: { state: string }[] }
+type State = { running: boolean; providers: Provider[]; lines: Line[]; plan: Task[]; plan_project: string; spent?: { tasks: number; tokens: number }; caps?: { tasks: number; tokens: number }; info?: Info; usage?: Record<string, { input: number; output: number; cost_usd: number }> }
+type Project = { proposals: { state: string }[] }
+const firstReady = (plan: Task[]) => plan.findIndex((t) => t.status === 'queued' && !waitsFor(t, plan).length)
+const BUILDING_USES = ['residential', 'school', 'preschool', 'healthcare', 'public', 'administrative', 'multifunctional']
 
 const NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', api: 'Other API', mcp: 'Antigravity / other' }
 const saved = (key: string, otherwise: string) => localStorage.getItem(`axiom-${key}`) ?? otherwise
@@ -24,12 +27,14 @@ export default function Harness({ projectId, connect, selection, children }: Pro
   const [prompt, setPrompt] = useState('')
   const [tab, setTab] = useState<'chat' | 'swarm'>('chat')
   const [provider, setProvider] = useState(() => saved('provider', 'claude'))
-  const [models, setModels] = useState<Record<string, string>>(() => ({ claude: saved('model-claude', 'sonnet'), codex: saved('model-codex', 'medium'), api: saved('model-api', '') }))
+  const [models, setModels] = useState<Record<string, string>>(() => ({ claude: saved('model-claude', 'sonnet'), codex: saved('model-codex', ''), api: saved('model-api', '') }))
   const [baseUrl, setBaseUrl] = useState(() => saved('api-url', ''))
   const [apiKey, setApiKey] = useState('') // memory only, never stored
   const [efforts, setEfforts] = useState<Record<string, string>>(() => ({ claude: saved('effort-claude', 'medium'), codex: saved('effort-codex', 'medium'), api: saved('effort-api', '') }))
   const [auto, setAuto] = useState(false)
-  const launchedAt = useRef<number | null>(null)
+  const [buildingUse, setBuildingUse] = useState(() => saved('building-use', ''))
+  const [typedCaps, setCaps] = useState(() => ({ tasks: localStorage.getItem('axiom-cap-tasks'), tokens: localStorage.getItem('axiom-cap-tokens') }))
+  const launchedAt = useRef<number | null>(null) // the task this swarm session started
   const launching = useRef(false)
   const [offered, setOffered] = useState<string[]>([])
   const [error, setError] = useState('')
@@ -60,18 +65,27 @@ export default function Harness({ projectId, connect, selection, children }: Pro
 
   const info = state.providers.find((p) => p.id === provider)
   const listed = info?.models ?? []
-  const model = models[provider] || listed[0]?.id || ''
+  // a saved model the tool no longer lists (or an old effort value) must not reach its command line
+  const known = provider === 'api' || listed.some((m) => m.id === models[provider])
+  const model = (known && models[provider]) || listed[0]?.id || ''
   const entry = listed.find((m) => m.id === model)
   const choices = provider === 'api' ? ['low', 'medium', 'high'] : (entry?.efforts ?? [])
   const effort = choices.includes(efforts[provider]) ? efforts[provider] : ''
-  const connection = { provider, model, effort, base_url: baseUrl, api_key: apiKey }
+  const connection = { provider, model, effort, base_url: baseUrl, api_key: apiKey, building_use: buildingUse }
   const meter = state.info
   const size = meter?.context_window
   const filled = meter?.context_used && size ? Math.min(1, meter.context_used / size) : 0
   const ready = Boolean(projectId && info?.installed && !state.running)
   const used = state.usage?.[provider]
+  // empty: no cap; a browser that never set one shows what the server last used
+  const caps = { tasks: typedCaps.tasks ?? String(state.caps?.tasks || ''), tokens: typedCaps.tokens ?? String(state.caps?.tokens || '') }
   const plan = state.plan_project === projectId ? state.plan : []
-  const next = plan.findIndex((t) => t.status === 'queued')
+  const next = firstReady(plan)
+  const queued = plan.filter((t) => t.status === 'queued')
+  // the last task, or one that a queued task waits for, was not applied
+  const retryable = plan.some(
+    (t, i) => ['rejected', 'failed'].includes(t.status) && (i === plan.length - 1 || queued.some((q) => q.depends_on?.includes(t.id ?? ''))),
+  )
 
   const remember = (key: string, value: string) => localStorage.setItem(`axiom-${key}`, value)
   const pick = (value: string) => {
@@ -83,31 +97,51 @@ export default function Harness({ projectId, connect, selection, children }: Pro
     remember(`effort-${provider}`, value)
   }
 
+  const setCap = (key: 'tasks' | 'tokens', value: string) => {
+    setCaps((c) => ({ ...c, [key]: value }))
+    remember(`cap-${key}`, value)
+  }
+  const taskEfforts = provider === 'api' ? choices : [...new Set(listed.flatMap((m) => m.efforts))]
+
   const submit = async (text = prompt) => {
     if (!text.trim() || !ready) return
     const context = selection ? `\n(Selected element: ${selection})` : ''
     if (await send(tab === 'swarm' ? '/agent/plan' : '/agent', { ...connection, project_id: projectId, prompt: text + context })) setPrompt('')
   }
 
-  // the swarm moves on only after you approved the last task's proposal
+  const launch = async () => {
+    launchedAt.current = null
+    if (next < 0 && !(await send('/agent/retry', {}))) return
+    setAuto(true)
+  }
+
+  // the swarm moves on only when the server says the last task was applied
   useEffect(() => {
     if (!auto || state.running || launching.current) return
     launching.current = true
+    const pause = (why: string) => {
+      setAuto(false)
+      setError(why)
+    }
+    // the project first: a task still "waiting" afterwards has no proposal to approve
     get<Project>(`/projects/${projectId}`)
       .then(async (project) => {
         if (project.proposals.some((p) => p.state === 'AWAITING_APPROVAL')) return
-        if (launchedAt.current !== null && project.head <= launchedAt.current) {
-          setAuto(false)
+        const fresh = await get<State>('/agent')
+        if (fresh.running || fresh.plan_project !== projectId) return
+        // dependencies can launch out of list order, so follow the task this session started
+        const last = launchedAt.current ?? fresh.plan.findLastIndex((t) => t.status !== 'queued')
+        const status = fresh.plan[last]?.status
+        if (status === 'waiting') return pause('Swarm paused: the last proposal is out of date. Rebase or dismiss it.')
+        if (launchedAt.current !== null && (status === 'rejected' || status === 'failed')) {
           await send('/agent/retry', {})
-          setError('Swarm paused: the last task was not applied. Launch again to retry it.')
-          return
+          return pause('Swarm paused: the last task was not applied. Launch again to retry it.')
         }
-        if (next < 0) {
-          setAuto(false)
-          return
-        }
-        launchedAt.current = project.head
-        if (!(await send('/agent/task', { ...connection, project_id: projectId, index: next }))) setAuto(false)
+        const index = firstReady(fresh.plan)
+        if (index < 0) return setAuto(false)
+        launchedAt.current = index
+        const limits = { max_tasks: Number(caps.tasks), max_tokens: Number(caps.tokens) }
+        if (!(await send('/agent/task', { ...connection, ...limits, project_id: projectId, index }))) setAuto(false)
       })
       .catch((e: Error) => setError(e.message))
       .finally(() => (launching.current = false))
@@ -165,20 +199,29 @@ export default function Harness({ projectId, connect, selection, children }: Pro
           </button>
         </div>
       )}
-      {tab === 'swarm' && plan.length > 0 && (
+      {tab === 'swarm' && state.plan_project === projectId && state.spent && (
         <section className="plan-list" aria-label="Swarm plan">
-          <ol>
-            {plan.map((t, i) => (
-              <li key={i} className={t.status}>
-                <span>{t.title}</span>
-                <small>
-                  {t.discipline} · {t.complexity} · {t.status}
-                </small>
-              </li>
+          <SwarmPlan
+            plan={plan}
+            provider={provider}
+            models={listed}
+            efforts={taskEfforts}
+            locked={auto || state.running}
+            onSave={(done, tasks) => send('/agent/plan/edit', { ...connection, project_id: projectId, done, tasks })}
+          />
+          <div className="caps">
+            {(['tasks', 'tokens'] as const).map((k) => (
+              <label key={k}>
+                Max {k}
+                <input type="number" min={0} step={1} placeholder="no cap" value={caps[k]} onChange={(e) => setCap(k, e.target.value)} />
+              </label>
             ))}
-          </ol>
-          <button className="primary" disabled={next < 0} onClick={() => (auto ? setAuto(false) : ((launchedAt.current = null), setAuto(true)))}>
-            {next < 0 ? 'All tasks launched' : auto ? 'Pause swarm' : 'Launch swarm'}
+            <small>
+              Used: {state.spent.tasks} tasks, {state.spent.tokens.toLocaleString()} tokens
+            </small>
+          </div>
+          <button className="primary" disabled={next < 0 && !retryable} onClick={() => (auto ? setAuto(false) : launch())}>
+            {next < 0 && !auto ? (retryable ? 'Retry failed task' : queued.length ? 'Waiting on a task' : 'All tasks launched') : auto ? 'Pause swarm' : 'Launch swarm'}
           </button>
         </section>
       )}
@@ -260,7 +303,7 @@ export default function Harness({ projectId, connect, selection, children }: Pro
                 ))}
               </select>
             )}
-            <button type="button" className="quiet" title="Ask the tools for their model lists again" onClick={() => send('/agent/refresh', {})}>
+            <button type="button" className="quiet" title="Ask the tools for their model lists again" aria-label="Reload model lists" onClick={() => send('/agent/refresh', {})}>
               ↻
             </button>
           </span>
@@ -275,6 +318,17 @@ export default function Harness({ projectId, connect, selection, children }: Pro
           )}
         </div>
       </form>
+      {provider !== 'mcp' && (
+        <label className="note">
+          Check norms automatically{' '}
+          <select value={buildingUse} onChange={(e) => (setBuildingUse(e.target.value), remember('building-use', e.target.value))}>
+            <option value="">off</option>
+            {BUILDING_USES.map((u) => (
+              <option key={u}>{u}</option>
+            ))}
+          </select>
+        </label>
+      )}
       <Quota provider={provider} running={state.running} />
       {meter?.model && (
         <div className="usage">
@@ -301,7 +355,7 @@ export default function Harness({ projectId, connect, selection, children }: Pro
       )}
       {used && (
         <p className="usage">
-          Since start: {used.input.toLocaleString()} tokens in, {used.output.toLocaleString()} out
+          Total: {used.input.toLocaleString()} tokens in, {used.output.toLocaleString()} out
           {used.cost_usd > 0 && `, about $${used.cost_usd.toFixed(3)} at API prices`}
         </p>
       )}

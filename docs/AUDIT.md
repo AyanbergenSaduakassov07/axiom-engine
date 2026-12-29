@@ -11,15 +11,15 @@ Written by the AI that built the app, reading it as a civil engineer and as an A
 | No sizes for the active tool | High | Fixed: options bar |
 | Could not add a level | High | Fixed (stacked in creation order) |
 | No midpoint snap | Medium | Fixed |
-| No axis grid (A, B, 1, 2), which every construction drawing starts from | High | Fixed on the plan and DXF; not in the IFC file yet |
+| No axis grid (A, B, 1, 2), which every construction drawing starts from | High | Fixed on the plan, DXF and IFC (IfcGrid, needs at least two axes) |
 | No columns | High | Fixed, in plan, 3D, IFC and DXF |
-| No beams, stairs, openings in slabs | High | Open |
+| No beams, stairs, openings in slabs | High | Fixed, in plan, 3D, IFC and DXF; a slab opening is exported as IfcOpeningElement. By hand it is a rectangle; agents can give any polygon |
 | No move or copy | High | Fixed |
-| No rotate, mirror, offset, trim | Medium | Open |
+| No rotate, mirror, offset, trim | Medium | Fixed: rotate, mirror, offset (walls, beams, axes) and trim or extend two walls to a corner. A mirrored door swings to the mirrored side but hinges on the other jamb; an offset wall gets no doors or windows; trim moves the end nearer the corner |
 | No rooms, slabs or roofs drawn by hand (agents only) | Medium | Open |
 | No measure tool | Medium | Fixed |
 | No sections, elevations with dimensions, or title block | Medium | Open |
-| Walls have no layers or materials; no quantities schedule | Medium | Open |
+| Walls have no layers or materials; no quantities schedule | Medium | Fixed: CSV quantities schedule from the model; three layered wall types (by hand in Properties or by agents), exported as IfcMaterialLayerSet, with material volumes for typed walls. The layer values are illustrative, nothing is checked against a KZ norm and there are no thermal claims; no custom types, no layered slabs or roofs |
 | No redo | Medium | Fixed |
 | Cannot import IFC or DXF | High for real projects | Fixed, as a proposal to review (title bar, Import). Limits: straight walls, extruded IFC bodies only (no BRep or mapped geometry); DXF goes on one new level and needs named layers; 500 changes per file |
 | Norm checks are draft rules and mostly "not evaluated" on small models | High | Open: needs model data and an engineer to verify rules |
@@ -36,12 +36,15 @@ Written by the AI that built the app, reading it as a civil engineer and as an A
 | Agent loaded the owner's personal instructions | High | Fixed for Claude; Codex still loads its global instructions |
 | A rejected swarm task was skipped | Medium | Fixed: it is queued again |
 | Antigravity cannot run inside the app | Medium | Open: it has no per-run tool limits, so it connects from its own side |
-| Swarm runs one task at a time; plan cannot be edited | Medium | Open |
-| Chat and usage are lost on restart; no streaming of partial text | Medium | Open |
-| No spending cap per swarm | Medium | Open |
+| Swarm plan cannot be edited | Medium | Fixed: edit, reorder or delete queued tasks and set their model and effort; checked by the server |
+| Swarm runs one task at a time | Medium | Open |
+| Chat is lost on restart | Medium | Fixed: kept in `chat.sqlite` in the data folder; the agent itself does not remember the old conversation |
+| Usage totals and the swarm plan are lost on restart | Medium | Fixed: plan, totals and last caps are kept in `chat.sqlite`; a task that had not finished comes back queued |
+| No streaming of partial text | Medium | Open |
+| No spending cap per swarm | Medium | Fixed: max tasks and max tokens; no further task starts past either (a running task is not cut off) |
 | No evaluation set measuring whether agents model correctly | High | Started: two tasks (docs/EVALS.md); needs many more |
 
 ## Next, in order
-1. Beams and stairs; rotate, mirror, offset and trim; IfcGrid in the IFC file.
-2. An evaluation set of building tasks with automatic checks.
+1. An evaluation set of building tasks with automatic checks.
+2. Wider IFC and DXF import (BRep, mapped geometry, curved walls).
 3. Norm data the rules need, verified by an engineer.

@@ -6,13 +6,17 @@ app server. Axiom never reads either sign-in.
 
 import json
 import logging
+import os
 import re
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 from datetime import datetime
 from typing import Any
+
+from app.runner import ENV
 
 CACHE_SECONDS = 60
 CLAUDE_LINE = re.compile(
@@ -56,10 +60,14 @@ def claude_quota() -> list[dict[str, Any]]:
     program = shutil.which("claude")
     if not program:
         return []
-    done = subprocess.run(
-        [program, "-p", "/usage", "--output-format", "text"],
-        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, check=False,
-    )  # fmt: skip
+    command = [program, "-p", "/usage", "--output-format", "text"]
+    # isolated like an agent run: no user settings or hooks, no unrelated secrets
+    with tempfile.TemporaryDirectory(prefix="axiom-quota-") as cwd:
+        done = subprocess.run(
+            [*command, "--setting-sources", ""],
+            cwd=cwd, env={k: os.environ[k] for k in ENV if k in os.environ},
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, check=False,
+        )  # fmt: skip
     return parse_claude(done.stdout)
 
 
@@ -107,7 +115,14 @@ def quota(fresh: bool = False) -> dict[str, list[dict[str, Any]]]:
         for name, read in (("claude", claude_quota), ("codex", codex_quota)):
             try:
                 value[name] = read()
-            except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            except (
+                OSError,
+                ValueError,
+                TypeError,
+                AttributeError,
+                OverflowError,
+                subprocess.TimeoutExpired,
+            ) as exc:
                 logging.getLogger(__name__).warning(
                     "could not read %s limits: %s", name, exc
                 )
