@@ -133,6 +133,33 @@ class Mirror(Op):
     new_id: Id | None = None  # keep the original and add its mirror image
 
 
+class Offset(Op):
+    """A parallel copy of a wall, beam or axis; positive distance is left of start to end."""
+
+    op: Literal["element.offset"]
+    id: Id
+    distance: float = Field(ge=-300, le=300, allow_inf_nan=False)
+    new_id: Id
+    name: str | None = Field(None, min_length=1, max_length=8)  # axes only
+
+
+class Corner(Op):
+    """Trim or extend two walls so their centre lines meet in one corner."""
+
+    op: Literal["wall.corner"]
+    id: Id
+    other: Id
+
+
+class OpeningCreate(Op):
+    """A hole through a slab or roof, such as above a stair."""
+
+    op: Literal["opening.create"]
+    id: Id
+    slab: Id
+    points: Polygon
+
+
 class GridCreate(Op):
     """A named axis line, the reference every construction drawing starts from."""
 
@@ -210,6 +237,9 @@ Operation = Annotated[
     | Shift
     | Rotate
     | Mirror
+    | Offset
+    | Corner
+    | OpeningCreate
     | PropertySet
     | ElementSet
     | Delete,
@@ -301,6 +331,10 @@ def apply(doc: dict[str, Any], operations: list[dict[str, Any]]) -> dict[str, An
             _rotate(elements, op)
         elif isinstance(op, Mirror):
             _mirror(elements, op)
+        elif isinstance(op, Offset):
+            _offset(elements, op)
+        elif isinstance(op, Corner):
+            _corner(elements, op)
         elif isinstance(op, Delete):
             if elements.pop(op.id, None) is None:
                 raise OperationError(f"element.delete: no element '{op.id}'")
@@ -352,27 +386,51 @@ def _mapped(el: dict[str, Any], to: Callable[[Any], list[float]]) -> dict[str, A
     return result
 
 
-def _add_copy(elements: dict[str, Any], op: Any, result: dict[str, Any]) -> None:
-    """Add `result` as op.new_id; a copied wall keeps its doors and windows."""
+def _carry(
+    elements: dict[str, Any], slab_id: str, to: Callable[[Any], list[float]]
+) -> None:
+    """A slab's openings go where the slab goes."""
+    for key, el in list(elements.items()):
+        if el.get("slab") == slab_id:
+            elements[key] = _mapped(el, to)
+
+
+def _add_copy(
+    elements: dict[str, Any],
+    op: Any,
+    result: dict[str, Any],
+    to: Callable[[Any], list[float]],
+) -> None:
+    """Add `result` as op.new_id; a copied wall or slab keeps its openings."""
     if not op.new_id or op.new_id in elements:
         raise OperationError(f"{op.op}: give a new_id that is not used")
     elements[op.new_id] = result
-    hosted = [(k, v) for k, v in elements.items() if v.get("wall") == op.id]
-    for index, (_, opening) in enumerate(hosted):
+    hosted = [
+        (host, v)
+        for v in elements.values()
+        for host in ("wall", "slab")
+        if v.get(host) == op.id
+    ]
+    for index, (host, opening) in enumerate(hosted):
         name = f"{op.new_id}_o{index}"
         if name in elements:
             raise OperationError(f"{op.op}: id '{name}' is already used")
-        elements[name] = {**opening, "wall": op.new_id}
+        elements[name] = {**_mapped(opening, to), host: op.new_id}
 
 
 def _shift(elements: dict[str, Any], op: Shift) -> None:
     """Move or copy one element as it is; joined walls are not stretched (wall.move does that)."""
     el = _movable(elements, op)
-    result = _mapped(el, lambda p: [p[0] + op.dx, p[1] + op.dy])
+
+    def to(p: Any) -> list[float]:
+        return [p[0] + op.dx, p[1] + op.dy]
+
+    result = _mapped(el, to)
     if op.op == "element.move":
         elements[op.id] = result
+        _carry(elements, op.id, to)
     else:
-        _add_copy(elements, op, result)
+        _add_copy(elements, op, result, to)
 
 
 def _rotate(elements: dict[str, Any], op: Rotate) -> None:
@@ -388,6 +446,7 @@ def _rotate(elements: dict[str, Any], op: Rotate) -> None:
     if el["type"] == "column":
         result["angle"] = round((el.get("angle", 0) + op.angle) % 360, 4)
     elements[op.id] = result
+    _carry(elements, op.id, to)
 
 
 def _mirror(elements: dict[str, Any], op: Mirror) -> None:
@@ -408,10 +467,11 @@ def _mirror(elements: dict[str, Any], op: Mirror) -> None:
         result["angle"] = round(turned % 360, 4)
     target = op.id
     if op.new_id:
-        _add_copy(elements, op, result)
+        _add_copy(elements, op, result, to)
         target = op.new_id
     else:
         elements[op.id] = result
+        _carry(elements, op.id, to)
     if el["type"] == "wall":
         # swap the ends so the wall's left side (where doors swing) is mirrored too;
         # offsets are then measured from the other end.
@@ -422,6 +482,79 @@ def _mirror(elements: dict[str, Any], op: Mirror) -> None:
             if v.get("wall") == target:
                 offset = round(total - v["offset"] - v["width"], 4)
                 elements[key] = {**v, "offset": offset}
+
+
+def _next_axis_name(elements: dict[str, Any], name: str) -> str:
+    used = {e.get("name") for e in elements.values() if e["type"] == "grid"}
+    if name.isascii() and name.isdigit():
+        number = int(name) + 1
+        while str(number) in used:
+            number += 1
+        return str(number)
+    if len(name) == 1 and "A" <= name < "Z":
+        for code in range(ord(name) + 1, ord("Z") + 1):
+            if chr(code) not in used:
+                return chr(code)
+    raise OperationError(f"element.offset: give a name for the axis next to '{name}'")
+
+
+def _offset(elements: dict[str, Any], op: Offset) -> None:
+    el = elements.get(op.id)
+    if el is None or el["type"] not in ("wall", "beam", "grid"):
+        raise OperationError(f"element.offset: '{op.id}' is not a wall, beam or axis")
+    if op.new_id in elements:
+        raise OperationError(f"element.offset: id '{op.new_id}' is already used")
+    if abs(op.distance) < TOL:
+        raise OperationError("element.offset: the distance is zero")
+    (ax, ay), (bx, by) = el["start"], el["end"]
+    scale = op.distance / math.dist(el["start"], el["end"])
+    result = _mapped(el, lambda p: [p[0] - (by - ay) * scale, p[1] + (bx - ax) * scale])
+    if el["type"] == "grid":
+        result["name"] = op.name or _next_axis_name(elements, el["name"])
+    elements[op.new_id] = result
+
+
+def _corner(elements: dict[str, Any], op: Corner) -> None:
+    walls = [elements.get(op.id), elements.get(op.other)]
+    if (
+        op.id == op.other
+        or any(w is None or w["type"] != "wall" for w in walls)
+        or walls[0]["level"] != walls[1]["level"]
+    ):
+        raise OperationError("wall.corner: give two different walls on one level")
+    (a, b), (c, d) = ((w["start"], w["end"]) for w in walls)
+    ux, uy, vx, vy = b[0] - a[0], b[1] - a[1], d[0] - c[0], d[1] - c[1]
+    cross = ux * vy - uy * vx
+    if abs(cross) < 1e-6 * math.hypot(ux, uy) * math.hypot(vx, vy):
+        raise OperationError("wall.corner: parallel walls never meet")
+    t = ((c[0] - a[0]) * vy - (c[1] - a[1]) * vx) / cross
+    meet = [a[0] + t * ux, a[1] + t * uy]
+    for wall_id, wall in zip((op.id, op.other), walls, strict=True):
+        # shortcut: the end nearer the corner moves, so the longer part of a crossing wall
+        # stays; take a picked side when someone needs the shorter one
+        end = min(("start", "end"), key=lambda k: math.dist(wall[k], meet))
+        old_start = wall["start"]
+        moved = _mapped({end: wall[end]}, lambda _: meet)
+        elements[wall_id] = {**wall, **moved}
+        if end == "start":
+            _keep_openings(elements, wall_id, old_start, elements[wall_id])
+
+
+def _check_slab_openings(elements: dict[str, Any]) -> None:
+    cut: dict[str, list[tuple[shapely.Polygon, str]]] = {}
+    for eid, el in elements.items():
+        if el["type"] != "opening":
+            continue
+        slab = elements.get(el["slab"])
+        if slab is None or slab["type"] not in ("slab", "roof"):
+            raise OperationError(f"'{eid}': host slab '{el['slab']}' does not exist")
+        outline, host = shapely.Polygon(el["points"]), shapely.Polygon(slab["points"])
+        if not host.buffer(TOL).covers(outline) or outline.area > host.area - 0.01:
+            raise OperationError(f"'{eid}': must lie inside slab '{el['slab']}'")
+        for other, name in cut.setdefault(el["slab"], []):
+            if outline.intersection(other).area > TOL:
+                raise OperationError(f"'{eid}' overlaps '{name}' in the same slab")
+        cut[el["slab"]].append((outline, eid))
 
 
 def _check(elements: dict[str, Any]) -> None:
@@ -435,6 +568,7 @@ def _check(elements: dict[str, Any]) -> None:
             shape = shapely.Polygon(el["points"])
             if not shape.is_valid or shape.area < 0.01:
                 raise OperationError(f"'{eid}': outline is flat or crosses itself")
+    _check_slab_openings(elements)
     openings: dict[str, list[tuple[float, float, str]]] = {}
     for eid, el in elements.items():
         if el["type"] == "grid" and math.dist(el["start"], el["end"]) < 0.5:

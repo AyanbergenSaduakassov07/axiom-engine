@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, ty
 import type { Sizes } from './sizes'
 import type { Diff, Element, Model, Point } from './api'
 
-export type Tool = 'select' | 'wall' | 'door' | 'window' | 'column' | 'beam' | 'stair' | 'axis' | 'move' | 'copy' | 'rotate' | 'mirror' | 'measure'
+export type Tool = 'select' | 'wall' | 'door' | 'window' | 'column' | 'beam' | 'stair' | 'axis' | 'move' | 'copy' | 'rotate' | 'mirror' | 'offset' | 'trim' | 'opening' | 'measure'
 type Mark = 'added' | 'changed' | 'removed' | undefined
 
 type Props = {
@@ -20,8 +20,8 @@ type Props = {
   sizes: Sizes
 }
 
-const ORDER = ['slab', 'roof', 'space', 'stair', 'wall', 'door', 'window', 'column', 'beam']
-const DRAGS = ['wall', 'beam', 'stair', 'axis', 'move', 'copy', 'rotate', 'mirror', 'measure'] // tools that take two points
+const ORDER = ['slab', 'roof', 'opening', 'space', 'stair', 'wall', 'door', 'window', 'column', 'beam']
+const DRAGS = ['wall', 'beam', 'stair', 'axis', 'move', 'copy', 'rotate', 'mirror', 'opening', 'measure'] // tools that take two points
 
 /** Where two axes cross, for snapping. */
 function crossing(a: Element, b: Element): Point | undefined {
@@ -63,6 +63,19 @@ function hitWall(model: Model, level: string, [x, y]: Point) {
     if (gap < 0.5 && (!best || gap < best.gap)) best = { id, along, length, gap }
   }
   return best
+}
+
+/** The floor or roof slab on a level that contains a point. */
+function hitSlab(model: Model, level: string, [x, y]: Point) {
+  return Object.entries(model.elements).find(([, el]) => {
+    if ((el.type !== 'slab' && el.type !== 'roof') || el.level !== level) return false
+    let inside = false
+    el.points!.forEach(([ax, ay], i) => {
+      const [bx, by] = el.points![(i + 1) % el.points!.length]
+      if (ay > y !== by > y && x < ax + ((y - ay) * (bx - ax)) / (by - ay)) inside = !inside
+    })
+    return inside
+  })?.[0]
 }
 
 /** 2D drafting view: metric grid, endpoint and 0.1 m snap, Shift for ortho, middle drag to pan, wheel to zoom. */
@@ -225,6 +238,27 @@ export default function Plan({ model, before, diff, level, tool, fit, hidden, se
       const op = tool === 'copy' ? 'element.copy' : target.type === 'wall' ? 'wall.move' : 'element.move'
       if (dx || dy) onDraw({ op, id: selected, dx, dy, ...(tool === 'copy' && { new_id: newId(target.type) }) })
       setStart(undefined)
+    } else if (tool === 'offset') {
+      const target = model.elements[selected]
+      const hit = (e.target as SVGElement).closest('[data-id]')?.getAttribute('data-id')
+      if (!target || !['wall', 'beam', 'grid'].includes(target.type)) return onSelect(hit ?? '')
+      const [[ax, ay], [bx, by]] = [target.start!, target.end!]
+      // the clicked side of the line decides the sign; the distance comes from the options bar
+      const side = Math.sign((bx - ax) * (raw[1] - ay) - (by - ay) * (raw[0] - ax))
+      const distance = side * Math.abs(sizes.offset.distance)
+      if (distance) onDraw({ op: 'element.offset', id: selected, distance, new_id: newId(target.type) })
+    } else if (tool === 'trim') {
+      const hit = hitWall(model, level, raw)?.id
+      if (model.elements[selected]?.type !== 'wall' || !hit || hit === selected) return onSelect(hit ?? '')
+      onDraw({ op: 'wall.corner', id: selected, other: hit })
+      onSelect('')
+    } else if (tool === 'opening') {
+      const p = snap(raw, false)
+      if (!start) return setStart(p)
+      const [[x1, y1], [x2, y2]] = [start, p]
+      const slab = hitSlab(model, level, [(x1 + x2) / 2, (y1 + y2) / 2])
+      if (slab && x1 !== x2 && y1 !== y2) onDraw({ op: 'opening.create', id: newId('opening'), slab, points: [[x1, y1], [x2, y1], [x2, y2], [x1, y2]] })
+      setStart(undefined)
     } else if (tool === 'column') {
       onDraw({ op: 'column.create', id: newId('column'), level, at: snap(raw, false), ...sizes.column })
     } else if (tool === 'door' || tool === 'window') {
@@ -241,7 +275,7 @@ export default function Plan({ model, before, diff, level, tool, fit, hidden, se
   const removed = (diff?.removed ?? []).map((id) => [id, before!.elements[id]] as const)
   const all = [...Object.entries(model.elements), ...removed]
     .filter(([, el]) => el.type !== 'level' && el.type !== 'grid' && !hidden.has(el.type))
-    .filter(([, el]) => (el.level ?? (model.elements[el.wall!] ?? before?.elements[el.wall!])?.level) === level)
+    .filter(([, el]) => (el.level ?? (model.elements[el.wall ?? el.slab!] ?? before?.elements[el.wall ?? el.slab!])?.level) === level)
     .sort(([, a], [, b]) => ORDER.indexOf(a.type) - ORDER.indexOf(b.type))
   const mark = (id: string): Mark => (['added', 'changed', 'removed'] as const).find((k) => diff?.[k].includes(id))
 
@@ -262,6 +296,9 @@ export default function Plan({ model, before, diff, level, tool, fit, hidden, se
       return (
         <g key={id} data-id={id} className={cls}>
           <polygon points={el.points.map(([x, y]) => `${x},${-y}`).join(' ')} />
+          {el.type === 'opening' && el.points.length === 4 && (
+            <polyline points={[0, 2, 1, 3].map((i) => `${el.points![i][0]},${-el.points![i][1]}`).join(' ')} />
+          )}
           {el.type === 'space' && (
             <text x={cx} y={-cy}>
               {el.name}

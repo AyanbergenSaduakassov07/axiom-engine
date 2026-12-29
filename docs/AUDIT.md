@@ -13,9 +13,9 @@ Written by the AI that built the app, reading it as a civil engineer and as an A
 | No midpoint snap | Medium | Fixed |
 | No axis grid (A, B, 1, 2), which every construction drawing starts from | High | Fixed on the plan, DXF and IFC (IfcGrid, needs at least two axes) |
 | No columns | High | Fixed, in plan, 3D, IFC and DXF |
-| No beams, stairs, openings in slabs | High | Beams and straight stairs fixed, in plan, 3D, IFC and DXF; slab openings still open |
+| No beams, stairs, openings in slabs | High | Fixed, in plan, 3D, IFC and DXF; a slab opening is exported as IfcOpeningElement. By hand it is a rectangle; agents can give any polygon |
 | No move or copy | High | Fixed |
-| No rotate, mirror, offset, trim | Medium | Rotate and mirror fixed; offset and trim open. A mirrored door swings to the mirrored side but hinges on the other jamb |
+| No rotate, mirror, offset, trim | Medium | Fixed: rotate, mirror, offset (walls, beams, axes) and trim or extend two walls to a corner. A mirrored door swings to the mirrored side but hinges on the other jamb; an offset wall gets no doors or windows; trim moves the end nearer the corner |
 | No rooms, slabs or roofs drawn by hand (agents only) | Medium | Open |
 | No measure tool | Medium | Fixed |
 | No sections, elevations with dimensions, or title block | Medium | Open |
@@ -44,7 +44,6 @@ Written by the AI that built the app, reading it as a civil engineer and as an A
 | No evaluation set measuring whether agents model correctly | High | Started: two tasks (docs/EVALS.md); needs many more |
 
 ## Next, in order
-1. Slab openings (including over stairs); offset and trim.
-2. An evaluation set of building tasks with automatic checks.
-3. IFC and DXF import.
-4. Norm data the rules need, verified by an engineer.
+1. An evaluation set of building tasks with automatic checks.
+2. IFC and DXF import.
+3. Norm data the rules need, verified by an engineer.

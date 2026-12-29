@@ -11,7 +11,7 @@ from app.model import stair_steps
 
 # layer name -> AutoCAD colour index
 LAYERS = {
-    "A-WALL": 7, "A-DOOR": 30, "A-GLAZ": 5, "A-FLOR": 8, "A-ROOF": 9, "A-AREA": 3, "A-DIMS": 2, "S-COLS": 1, "A-GRID": 4, "S-BEAM": 6, "A-STRS": 140,
+    "A-WALL": 7, "A-DOOR": 30, "A-GLAZ": 5, "A-FLOR": 8, "A-ROOF": 9, "A-AREA": 3, "A-DIMS": 2, "S-COLS": 1, "A-GRID": 4, "S-BEAM": 6, "A-STRS": 140, "A-FLOR-OPNG": 8,
 }  # fmt: skip
 
 
@@ -79,6 +79,8 @@ def _draw_level(msp: Any, elements: dict, level: str, dx: float, left: float) ->
                 label = msp.add_text(element.get("name") or key, height=0.2)
                 label.set_placement(centre, align=TextEntityAlignment.MIDDLE_CENTER)
                 label.dxf.layer = "A-AREA"
+        for hole in (e for e in elements.values() if e.get("slab") == key):
+            _draw_hole(msp, hole, dx)
     title = msp.add_text(elements[level].get("name") or level, height=0.35)
     title.set_placement((dx + left, -2.0))
 
@@ -106,6 +108,16 @@ def _draw_run(msp: Any, el: dict, storey_height: float, dx: float) -> None:
     msp.add_line(at(0, 0), at(length, 0), dxfattribs=layer)
     for side in (0.15, -0.15):
         msp.add_line(at(length, 0), at(length - 0.25, side), dxfattribs=layer)
+
+
+def _draw_hole(msp: Any, hole: dict, dx: float) -> None:
+    """The outline, crossed when it is four-sided, the usual mark for a void."""
+    points = [(x + dx, y) for x, y in hole["points"]]
+    layer = {"layer": "A-FLOR-OPNG"}
+    msp.add_lwpolyline(points, close=True, dxfattribs=layer)
+    if len(points) == 4:
+        msp.add_line(points[0], points[2], dxfattribs=layer)
+        msp.add_line(points[1], points[3], dxfattribs=layer)
 
 
 def _draw_axis(msp: Any, axis: dict, dx: float) -> None:

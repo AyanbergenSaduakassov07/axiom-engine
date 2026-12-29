@@ -23,7 +23,14 @@ def to_ifc(project_id: str, name: str, doc: dict[str, Any]) -> Building:
         walls = {k for k, v in here if v["type"] == "wall"}
         openings = [(k, v) for k, v in elements.items() if v.get("wall") in walls]
         for eid, el in here + openings:
-            building.add(index, [_spec(eid, el, building.storeys[index].height)])
+            spec = _spec(eid, el, building.storeys[index].height)
+            if el["type"] in ("slab", "roof"):
+                spec["holes"] = [
+                    {"name": k, "points": v["points"]}
+                    for k, v in elements.items()
+                    if v.get("slab") == eid
+                ]
+            building.add(index, [spec])
     building.grid([v for v in elements.values() if v["type"] == "grid"])
 
     def stable(entity: Any, key: str) -> None:

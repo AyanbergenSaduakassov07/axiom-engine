@@ -9,6 +9,7 @@ export type Element = {
   end?: Point
   points?: Point[]
   wall?: string
+  slab?: string
   offset?: number
   width?: number
   thickness?: number

@@ -526,7 +526,8 @@ def _opening(
 def _slab(
     b: Building, st: Storey, spec: dict[str, Any]
 ) -> ifcopenshell.entity_instance:
-    """{'type': 'slab'|'roof', points or x/y/width/depth, 'thickness'?, 'z'?} top face at z"""
+    """{'type': 'slab'|'roof', points or x/y/width/depth, 'thickness'?, 'z'?, 'holes'?} top face at z
+    holes: [{'name', 'points'}], each cut through as an IfcOpeningElement"""
     pts = _polygon(spec)
     thickness = _num(spec, "thickness", 0.25, 0.05, 2.0)
     roof = spec["type"] == "roof"
@@ -538,6 +539,18 @@ def _slab(
     )
     b.place(st, slab, _matrix(0, 0, z - thickness), b.extrusion(pts, thickness))
     area = _area(pts)
+    for hole in spec.get("holes", []):
+        outline = _polygon({"type": "opening", "points": hole["points"]})
+        void = b._create("IfcOpeningElement", str(hole["name"]), "OPENING")
+        # 10 mm proud of both faces, so the cut leaves no skin behind
+        b.place(
+            st,
+            void,
+            _matrix(0, 0, z - thickness - 0.01),
+            b.extrusion(outline, thickness + 0.02),
+        )
+        ifcopenshell.api.feature.add_feature(b.model, feature=void, element=slab)
+        area -= _area(outline)
     b.pset(
         slab,
         "Qto_SlabBaseQuantities",
