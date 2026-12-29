@@ -2,13 +2,13 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { get, request } from './api'
 import Icon from './Icon'
 import Quota from './Quota'
+import SwarmPlan, { type Task } from './SwarmPlan'
 
 type Line = { kind: string; text: string }
 type Model = { id: string; label: string; efforts: string[]; context: number | null }
 type Provider = { id: string; installed: boolean; models: Model[]; note: string }
 type Info = { model?: string; effort?: string; context_used?: number; context_window?: number | null; limit?: { status?: string; rateLimitType?: string; resetsAt?: number; utilization?: number } }
-type Task = { title: string; prompt: string; complexity: string; discipline: string; status: string }
-type State = { running: boolean; providers: Provider[]; lines: Line[]; plan: Task[]; plan_project: string; info?: Info; usage?: Record<string, { input: number; output: number; cost_usd: number }> }
+type State = { running: boolean; providers: Provider[]; lines: Line[]; plan: Task[]; plan_project: string; spent?: { tasks: number; tokens: number }; info?: Info; usage?: Record<string, { input: number; output: number; cost_usd: number }> }
 type Project = { head: number; proposals: { state: string }[] }
 
 const NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', api: 'Other API', mcp: 'Antigravity / other' }
@@ -29,6 +29,7 @@ export default function Harness({ projectId, connect, selection, children }: Pro
   const [apiKey, setApiKey] = useState('') // memory only, never stored
   const [efforts, setEfforts] = useState<Record<string, string>>(() => ({ claude: saved('effort-claude', 'medium'), codex: saved('effort-codex', 'medium'), api: saved('effort-api', '') }))
   const [auto, setAuto] = useState(false)
+  const [caps, setCaps] = useState(() => ({ tasks: saved('cap-tasks', ''), tokens: saved('cap-tokens', '') })) // empty: no cap
   const launchedAt = useRef<number | null>(null)
   const launching = useRef(false)
   const [offered, setOffered] = useState<string[]>([])
@@ -83,6 +84,12 @@ export default function Harness({ projectId, connect, selection, children }: Pro
     remember(`effort-${provider}`, value)
   }
 
+  const setCap = (key: 'tasks' | 'tokens', value: string) => {
+    setCaps((c) => ({ ...c, [key]: value }))
+    remember(`cap-${key}`, value)
+  }
+  const taskEfforts = provider === 'api' ? choices : [...new Set(listed.flatMap((m) => m.efforts))]
+
   const submit = async (text = prompt) => {
     if (!text.trim() || !ready) return
     const context = selection ? `\n(Selected element: ${selection})` : ''
@@ -107,7 +114,8 @@ export default function Harness({ projectId, connect, selection, children }: Pro
           return
         }
         launchedAt.current = project.head
-        if (!(await send('/agent/task', { ...connection, project_id: projectId, index: next }))) setAuto(false)
+        const limits = { max_tasks: Number(caps.tasks), max_tokens: Number(caps.tokens) }
+        if (!(await send('/agent/task', { ...connection, ...limits, project_id: projectId, index: next }))) setAuto(false)
       })
       .catch((e: Error) => setError(e.message))
       .finally(() => (launching.current = false))
@@ -165,18 +173,27 @@ export default function Harness({ projectId, connect, selection, children }: Pro
           </button>
         </div>
       )}
-      {tab === 'swarm' && plan.length > 0 && (
+      {tab === 'swarm' && state.plan_project === projectId && state.spent && (
         <section className="plan-list" aria-label="Swarm plan">
-          <ol>
-            {plan.map((t, i) => (
-              <li key={i} className={t.status}>
-                <span>{t.title}</span>
-                <small>
-                  {t.discipline} · {t.complexity} · {t.status}
-                </small>
-              </li>
+          <SwarmPlan
+            plan={plan}
+            provider={provider}
+            models={listed}
+            efforts={taskEfforts}
+            locked={auto || state.running}
+            onSave={(done, tasks) => send('/agent/plan/edit', { ...connection, project_id: projectId, done, tasks })}
+          />
+          <div className="caps">
+            {(['tasks', 'tokens'] as const).map((k) => (
+              <label key={k}>
+                Max {k}
+                <input type="number" min={0} step={1} placeholder="no cap" value={caps[k]} onChange={(e) => setCap(k, e.target.value)} />
+              </label>
             ))}
-          </ol>
+            <small>
+              Used: {state.spent.tasks} tasks, {state.spent.tokens.toLocaleString()} tokens
+            </small>
+          </div>
           <button className="primary" disabled={next < 0} onClick={() => (auto ? setAuto(false) : ((launchedAt.current = null), setAuto(true)))}>
             {next < 0 ? 'All tasks launched' : auto ? 'Pause swarm' : 'Launch swarm'}
           </button>

@@ -18,7 +18,7 @@ from app.config import data_dir
 from app.dxf import to_dxf
 from app.providers import api_models, catalog
 from app.quota import quota
-from app.runner import AgentRun, Connection
+from app.runner import AgentRun, Connection, QueuedTask
 from app.store import Refused, Store
 
 WEB = Path(__file__).resolve().parents[2] / "web" / "dist"
@@ -44,6 +44,14 @@ class Prompt(Connection):
 class RunTask(Connection):
     project_id: str = Field(pattern=r"^[a-f0-9]{32}$")
     index: int
+    max_tasks: int = Field(default=0, ge=0, le=1000)  # 0: no cap
+    max_tokens: int = Field(default=0, ge=0)
+
+
+class EditPlan(Connection):
+    project_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    done: int
+    tasks: list[QueuedTask] = Field(max_length=10)
 
 
 class Edit(BaseModel):
@@ -172,8 +180,19 @@ def create_app(store: Store, token: str) -> FastAPI:
         if any(p["state"] == "AWAITING_APPROVAL" for p in proposals):
             raise HTTPException(409, "approve or reject the waiting proposal first")
         try:
-            agent.run_task(body.project_id, body.index, body)
+            agent.run_task(
+                body.project_id, body.index, body, body.max_tasks, body.max_tokens
+            )
         except (ValueError, OSError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return agent.state()
+
+    @api.post("/agent/plan/edit")
+    def agent_plan_edit(body: EditPlan) -> dict:
+        tasks = [t.model_dump() for t in body.tasks]
+        try:
+            agent.edit_plan(body.project_id, body.done, tasks, body)
+        except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
         return agent.state()
 

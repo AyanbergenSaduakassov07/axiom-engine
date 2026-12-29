@@ -121,6 +121,11 @@ aside.dock-full .chat > * { width: min(860px, 100%); align-self: center; box-siz
 .plan-list li { margin-bottom: 6px; }
 .plan-list small { display: block; color: var(--muted); }
 .plan-list li.launched { opacity: 0.65; }
+.plan-list fieldset { display: flex; flex-wrap: wrap; gap: 4px; border: 0; margin: 4px 0 0; padding: 0; }
+.plan-list fieldset > input[name='title'], .plan-list textarea { width: 100%; }
+.caps { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.caps input { width: 90px; margin-left: 4px; }
+.caps small { color: var(--muted); }
 .chat { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .chat > header { display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
 .chat > header .new { margin-left: auto; align-self: center; border-color: transparent; padding: 2px 5px; }
