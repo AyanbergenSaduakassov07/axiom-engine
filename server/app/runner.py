@@ -22,7 +22,6 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    ValidationError,
     field_validator,
 )
 
@@ -37,10 +36,11 @@ GRACE = 5.0  # seconds between TERM and KILL
 log = logging.getLogger(__name__)
 PLAN_PROMPT = """Do not propose any change. Read the model, then plan the work for this goal as \
 2 to 10 small ordered tasks. Each task must be one reviewable change that builds on the ones \
-before it. Rate complexity: small (one or two elements), medium (a room or a floor edit), large \
+before it. Give each task a short id. In depends_on list the ids of earlier tasks that must be \
+applied before it can start. Rate complexity: small (one or two elements), medium (a room or a floor edit), large \
 (layout or many elements). End your answer with a JSON block:
 ```json
-{"tasks": [{"title": "...", "prompt": "full instruction for another agent", \
+{"tasks": [{"id": "t1", "depends_on": [], "title": "...", "prompt": "full instruction for another agent", \
 "complexity": "small|medium|large", "discipline": "architecture|structure|..."}]}
 ```
 Goal: """
@@ -51,6 +51,8 @@ class Task(BaseModel):
     prompt: str = Field(min_length=1, max_length=3000)
     complexity: Literal["small", "medium", "large"]
     discipline: str = Field(default="architecture", max_length=40)
+    id: str = Field(default="", pattern=r"^[A-Za-z0-9_-]{0,20}$")  # empty: assigned
+    depends_on: list[str] = Field(default_factory=list, max_length=10)
 
 
 class Plan(BaseModel):
@@ -227,7 +229,7 @@ class AgentRun:
             if done + len(edited) > 10:
                 raise ValueError("a plan has at most 10 tasks")
             queued = [{**t.model_dump(), "status": "queued"} for t in edited]
-            self.plan = [*launched, *queued]
+            self.plan = _ordered([*launched, *queued])
             self.secret = using.api_key or self.secret  # to keep it off the disk
             self._save()
 
@@ -270,6 +272,9 @@ class AgentRun:
     ) -> None:  # fmt: skip
         providers.validate(using.provider, using.model, using.base_url, using.effort)
         with self._lock:
+            if index is not None and (waits := self._waits_for(self.plan[index])):
+                names = ", ".join(waits)
+                raise ValueError(f"this task waits for {names} to be applied")
             if retry_of:  # still the same run, unless the human stopped it meanwhile
                 if retry_of is not self.process or self.stopped:
                     return
@@ -355,17 +360,33 @@ class AgentRun:
         )
         self.reader.start()
 
+    def _waits_for(self, task: dict[str, Any]) -> list[str]:
+        """Titles of the tasks it depends on that are not applied."""
+        needed = set(task.get("depends_on", []))
+        return [
+            t["title"]
+            for t in self.plan
+            if t.get("id") in needed and self._status(t) != "applied"
+        ]
+
     def retry(self) -> None:
-        """Queue the last launched task again: its proposal was rejected or never made."""
+        """Queue again, if rejected or never proposed: the last launched task, and any
+        task that a queued one waits for."""
         launched = [i for i, t in enumerate(self.plan) if t["status"] == "launched"]
-        # after a restart the lost task is queued already; an earlier one must stay done
-        interrupted = any(t.get("interrupted") for t in self.plan)
-        if not launched or interrupted or self.running:
+        if not launched or self.running:
             return
-        last = launched[-1]
-        if self._status(self.plan[last]) in ("rejected", "failed"):
+        queued = [t for t in self.plan if t["status"] == "queued"]
+        needed = {d for t in queued for d in t.get("depends_on", [])}
+        again = {i for i in launched if self.plan[i].get("id") in needed}
+        # after a restart the lost task is queued already; an earlier one must stay done
+        if not any(t.get("interrupted") for t in self.plan):
+            again.add(launched[-1])
+        again = {
+            i for i in again if self._status(self.plan[i]) in ("rejected", "failed")
+        }
+        if again:
             self.plan = [
-                {**t, "status": "queued"} if i == last else t
+                {**t, "status": "queued"} if i in again else t
                 for i, t in enumerate(self.plan)
             ]
             self._save()
@@ -634,14 +655,36 @@ def _correction(order: str, failed: list[dict[str, Any]]) -> str:
     )
 
 
-def plan_of(reply: str) -> list[dict[str, str]]:
+def _ordered(tasks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Give every task an id. A task may only wait for one listed before it, which
+    rules out unknown ids and cycles."""
+    taken = {t["id"] for t in tasks if t.get("id")}
+    free = (f"t{n}" for n in range(1, 2 * len(tasks) + 1) if f"t{n}" not in taken)
+    result, seen = [], set()
+    for t in tasks:
+        t = {**t, "id": t.get("id") or next(free)}
+        if t["id"] in seen:
+            raise ValueError(f"two tasks have the id {t['id']}")
+        if unknown := [d for d in t.get("depends_on", []) if d not in seen]:
+            raise ValueError(
+                f"'{t['title']}' waits for {', '.join(unknown)}, "
+                "which is not an earlier task"
+            )
+        seen.add(t["id"])
+        result.append(t)
+    return result
+
+
+def plan_of(reply: str) -> list[dict[str, Any]]:
     """The last JSON block of a planner's answer, validated; empty if it is not a plan."""
     blocks = re.findall(r"```(?:json)?\s*(\{.*?\})\s*```", reply, re.DOTALL)
     try:
         plan = Plan.model_validate_json(blocks[-1])
-    except (IndexError, ValidationError):
+        tasks = _ordered([task.model_dump() for task in plan.tasks])
+    except (IndexError, ValueError) as exc:  # ValidationError is a ValueError
+        log.warning("refused the planner's answer: %s", exc)
         return []
-    return [{**task.model_dump(), "status": "queued"} for task in plan.tasks]
+    return [{**task, "status": "queued"} for task in tasks]
 
 
 def session_of(raw: str) -> str:

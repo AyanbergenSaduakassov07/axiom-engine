@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { get, request } from './api'
 import Icon from './Icon'
 import Quota from './Quota'
+import { waitsFor } from './waits'
 import SwarmPlan, { type Task } from './SwarmPlan'
 
 type Line = { kind: string; text: string }
@@ -10,6 +11,7 @@ type Provider = { id: string; installed: boolean; models: Model[]; note: string 
 type Info = { model?: string; effort?: string; context_used?: number; context_window?: number | null; limit?: { status?: string; rateLimitType?: string; resetsAt?: number; utilization?: number } }
 type State = { running: boolean; providers: Provider[]; lines: Line[]; plan: Task[]; plan_project: string; spent?: { tasks: number; tokens: number }; caps?: { tasks: number; tokens: number }; info?: Info; usage?: Record<string, { input: number; output: number; cost_usd: number }> }
 type Project = { proposals: { state: string }[] }
+const firstReady = (plan: Task[]) => plan.findIndex((t) => t.status === 'queued' && !waitsFor(t, plan).length)
 const BUILDING_USES = ['residential', 'school', 'preschool', 'healthcare', 'public', 'administrative', 'multifunctional']
 
 const NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', api: 'Other API', mcp: 'Antigravity / other' }
@@ -78,8 +80,12 @@ export default function Harness({ projectId, connect, selection, children }: Pro
   // empty: no cap; a browser that never set one shows what the server last used
   const caps = { tasks: typedCaps.tasks ?? String(state.caps?.tasks || ''), tokens: typedCaps.tokens ?? String(state.caps?.tokens || '') }
   const plan = state.plan_project === projectId ? state.plan : []
-  const next = plan.findIndex((t) => t.status === 'queued')
-  const retryable = ['rejected', 'failed'].includes(plan.at(-1)?.status ?? '')
+  const next = firstReady(plan)
+  const queued = plan.filter((t) => t.status === 'queued')
+  // the last task, or one that a queued task waits for, was not applied
+  const retryable = plan.some(
+    (t, i) => ['rejected', 'failed'].includes(t.status) && (i === plan.length - 1 || queued.some((q) => q.depends_on?.includes(t.id ?? ''))),
+  )
 
   const remember = (key: string, value: string) => localStorage.setItem(`axiom-${key}`, value)
   const pick = (value: string) => {
@@ -123,14 +129,15 @@ export default function Harness({ projectId, connect, selection, children }: Pro
         if (project.proposals.some((p) => p.state === 'AWAITING_APPROVAL')) return
         const fresh = await get<State>('/agent')
         if (fresh.running || fresh.plan_project !== projectId) return
-        const last = fresh.plan.findLastIndex((t) => t.status !== 'queued')
+        // dependencies can launch out of list order, so follow the task this session started
+        const last = launchedAt.current ?? fresh.plan.findLastIndex((t) => t.status !== 'queued')
         const status = fresh.plan[last]?.status
         if (status === 'waiting') return pause('Swarm paused: the last proposal is out of date. Rebase or dismiss it.')
-        if (launchedAt.current === last && (status === 'rejected' || status === 'failed')) {
+        if (launchedAt.current !== null && (status === 'rejected' || status === 'failed')) {
           await send('/agent/retry', {})
           return pause('Swarm paused: the last task was not applied. Launch again to retry it.')
         }
-        const index = fresh.plan.findIndex((t) => t.status === 'queued')
+        const index = firstReady(fresh.plan)
         if (index < 0) return setAuto(false)
         launchedAt.current = index
         const limits = { max_tasks: Number(caps.tasks), max_tokens: Number(caps.tokens) }
@@ -214,7 +221,7 @@ export default function Harness({ projectId, connect, selection, children }: Pro
             </small>
           </div>
           <button className="primary" disabled={next < 0 && !retryable} onClick={() => (auto ? setAuto(false) : launch())}>
-            {next < 0 && !auto ? (retryable ? 'Retry last task' : 'All tasks launched') : auto ? 'Pause swarm' : 'Launch swarm'}
+            {next < 0 && !auto ? (retryable ? 'Retry failed task' : queued.length ? 'Waiting on a task' : 'All tasks launched') : auto ? 'Pause swarm' : 'Launch swarm'}
           </button>
         </section>
       )}

@@ -1,6 +1,7 @@
 import type { FormEvent } from 'react'
+import { needs, waitsFor } from './waits'
 
-export type Task = { title: string; prompt: string; complexity: string; discipline: string; status: string; model?: string; effort?: string; provider?: string }
+export type Task = { id?: string; depends_on?: string[]; title: string; prompt: string; complexity: string; discipline: string; status: string; model?: string; effort?: string; provider?: string }
 type Props = {
   plan: Task[]
   provider: string
@@ -34,12 +35,16 @@ export default function SwarmPlan({ plan, provider, models, efforts, locked, onS
       {plan.map((t, i) => {
         const at = queued.indexOf(t)
         const set = own(t)
+        const waits = t.status === 'queued' ? waitsFor(t, plan) : []
+        // the server refuses a task listed before one it waits for
+        const needed = queued.some((d) => needs(d, t))
         return (
           <li key={i} className={t.status}>
             <span>{t.title}</span>
             <small>
               {[t.discipline, t.complexity, t.status, set.model, set.effort].filter(Boolean).join(' · ')}
             </small>
+            {waits.length > 0 && <small>Waits for: {waits.join(', ')}</small>}
             {at >= 0 && (
               <details key={JSON.stringify(t)}>
                 <summary>Edit</summary>
@@ -68,13 +73,13 @@ export default function SwarmPlan({ plan, provider, models, efforts, locked, onS
                       ))}
                     </select>
                     <button>Save</button>
-                    <button type="button" aria-label={`Move ${t.title} up`} disabled={at === 0} onClick={() => move(at, at - 1)}>
+                    <button type="button" aria-label={`Move ${t.title} up`} disabled={at === 0 || needs(t, queued[at - 1])} onClick={() => move(at, at - 1)}>
                       ↑
                     </button>
-                    <button type="button" aria-label={`Move ${t.title} down`} disabled={at === queued.length - 1} onClick={() => move(at, at + 1)}>
+                    <button type="button" aria-label={`Move ${t.title} down`} disabled={at === queued.length - 1 || needs(queued[at + 1], t)} onClick={() => move(at, at + 1)}>
                       ↓
                     </button>
-                    <button type="button" onClick={() => change(queued.filter((_, n) => n !== at))}>
+                    <button type="button" disabled={needed} title={needed ? 'Another task waits for this one' : undefined} onClick={() => change(queued.filter((_, n) => n !== at))}>
                       Delete
                     </button>
                   </fieldset>
