@@ -17,6 +17,7 @@ from app.checks import check
 from app.config import data_dir
 from app.dxf import to_dxf
 from app.providers import api_models, catalog
+from app.quota import quota
 from app.runner import AgentRun, Connection
 from app.store import Refused, Store
 
@@ -188,6 +189,10 @@ def create_app(store: Store, token: str) -> FastAPI:
     def agent_retry() -> dict:
         agent.retry()
         return agent.state()
+
+    @api.get("/agent/quota")
+    def agent_quota(fresh: bool = False) -> dict:
+        return quota(fresh)
 
     @api.post("/agent/reset")
     def agent_reset() -> dict:

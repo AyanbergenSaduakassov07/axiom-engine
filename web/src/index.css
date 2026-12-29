@@ -171,3 +171,4 @@ dd input:hover, dd input:focus { border-color: var(--line); }
 .pickers select, .pickers input { min-width: 0; max-width: 150px; }
 .quiet { border-color: transparent; color: var(--muted); }
 meter { width: 100%; height: 6px; }
+.quota label { display: grid; grid-template-columns: 110px 70px 1fr; gap: 6px; align-items: center; }

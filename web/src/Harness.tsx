@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { get, request } from './api'
 import Icon from './Icon'
+import Quota from './Quota'
 
 type Line = { kind: string; text: string }
 type Model = { id: string; label: string; efforts: string[]; context: number | null }
@@ -274,6 +275,7 @@ export default function Harness({ projectId, connect, selection, children }: Pro
           )}
         </div>
       </form>
+      <Quota provider={provider} running={state.running} />
       {meter?.model && (
         <div className="usage">
           <div>

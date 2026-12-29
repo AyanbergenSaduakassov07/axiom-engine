@@ -25,6 +25,7 @@ Written by the AI that built the app, reading it as a civil engineer and as an A
 | Finding | Severity | State |
 |---|---|---|
 | Model list was hardcoded | High | Fixed: asked from Codex and Antigravity live; Claude by latest-model alias |
+| No view of the plan limit left | High | Fixed for Claude and Codex, read from the tools themselves; Antigravity and other APIs do not report it |
 | No effort level | High | Fixed |
 | No model, context or plan-limit display | High | Fixed where the tool reports it (Codex does not report context fill) |
 | Note text written by an agent could steer Undo | High | Fixed, with a test |
