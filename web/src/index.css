@@ -157,3 +157,5 @@ code { display: block; font: 10.5px var(--mono); white-space: pre-wrap; word-bre
 .coords { font-family: var(--mono); min-width: 260px; white-space: pre; }
 .statusbar select { padding: 0 2px; border: 0; }
 @media (max-width: 1000px) { .app[data-dock] { display: flex; flex-direction: column; height: auto; } .canvas { flex: none; height: 60vh; } aside { height: 70vh; } }
+.usage { margin: 0; padding: 4px 12px 0; font: 11px var(--mono); color: var(--muted); }
+.api { flex-wrap: wrap; }

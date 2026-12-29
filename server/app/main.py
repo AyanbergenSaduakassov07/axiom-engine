@@ -14,6 +14,8 @@ from pydantic import BaseModel, Field
 
 from app.checks import check
 from app.config import data_dir
+from app.dxf import to_dxf
+from app.providers import api_models
 from app.runner import AgentRun, Connection
 from app.store import Refused, Store
 
@@ -98,6 +100,12 @@ def create_app(store: Store, token: str) -> FastAPI:
             raise HTTPException(409, str(exc)) from exc
         return Response(data, media_type="application/x-step")
 
+    @api.get("/projects/{project_id}/dxf")
+    def dxf(project_id: str) -> Response:
+        return Response(
+            to_dxf(store.project(project_id)["model"]), media_type="image/vnd.dxf"
+        )
+
     @api.post("/projects/{project_id}/edit")
     def edit(project_id: str, body: Edit, user: Human) -> dict:
         """The human draws directly: same checks and log as an agent proposal, approved at once."""
@@ -162,6 +170,13 @@ def create_app(store: Store, token: str) -> FastAPI:
         except (ValueError, OSError) as exc:
             raise HTTPException(409, str(exc)) from exc
         return agent.state()
+
+    @api.post("/agent/models")
+    def agent_models(body: Connection) -> dict:
+        try:
+            return {"models": api_models(body.base_url, body.api_key)}
+        except (ValueError, KeyError, TypeError, OSError) as exc:
+            raise HTTPException(409, f"could not list models: {exc}") from exc
 
     @api.post("/agent/reset")
     def agent_reset() -> dict:

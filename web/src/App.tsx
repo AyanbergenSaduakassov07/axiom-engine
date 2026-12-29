@@ -112,11 +112,11 @@ export default function App() {
 
   const undo = () => project?.head && run(() => request(`/projects/${project.id}/undo`, { head: project.head }))
 
-  const download = async () => {
-    const blob = await (await request(`/projects/${project!.id}/ifc`)).blob()
+  const download = async (format: 'ifc' | 'dxf') => {
+    const blob = await (await request(`/projects/${project!.id}/${format}`)).blob()
     const link = document.createElement('a')
     link.href = URL.createObjectURL(blob)
-    link.download = `${project!.name}.ifc`
+    link.download = `${project!.name}.${format}`
     link.click()
     URL.revokeObjectURL(link.href)
   }
@@ -185,8 +185,11 @@ export default function App() {
           </button>
         </form>
         <span className="spacer" />
-        <button disabled={!project?.head} onClick={() => run(download)}>
-          <Icon name="export" size={15} /> Export IFC
+        <button disabled={!project?.head} title="BIM model for Revit, Bonsai and other IFC tools" onClick={() => run(() => download('ifc'))}>
+          <Icon name="export" size={15} /> BIM (IFC)
+        </button>
+        <button disabled={!project?.head} title="2D drawing for AutoCAD and other CAD tools" onClick={() => run(() => download('dxf'))}>
+          <Icon name="export" size={15} /> CAD (DXF)
         </button>
         <button aria-label={theme === 'dark' ? 'Light theme' : 'Dark theme'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
           <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={15} />

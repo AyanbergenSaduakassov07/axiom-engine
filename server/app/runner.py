@@ -57,6 +57,9 @@ class AgentRun:
         self.lines: list[dict[str, str]] = []
         self.plan: list[dict[str, str]] = []
         self.plan_project = ""
+        self.usage: dict[
+            str, dict[str, float]
+        ] = {}  # per provider, since the app started
         self.process: subprocess.Popen[str] | None = None
         self._lock = threading.Lock()
         # one working folder, so a follow-up can resume the same conversation
@@ -74,6 +77,7 @@ class AgentRun:
             "lines": self.lines,
             "plan": self.plan,
             "plan_project": self.plan_project,
+            "usage": self.usage,
         }
 
     def reset(self) -> None:
@@ -139,7 +143,7 @@ class AgentRun:
             self.process = process
         process.stdin.write(f"Project id: {project_id}. {order}")
         process.stdin.close()
-        args = (process, project_id, planning)
+        args = (process, project_id, planning, using.provider)
         threading.Thread(target=self._read, args=args, daemon=True).start()
 
     def cancel(self) -> None:
@@ -150,13 +154,24 @@ class AgentRun:
     def _add(self, kind: str, text: str) -> None:
         self.lines = [*self.lines, {"kind": kind, "text": text[:2000]}][-MAX_LINES:]
 
+    def _count(self, provider: str, used: dict[str, float]) -> None:
+        if used:
+            old = self.usage.get(provider, {})
+            total = {k: old.get(k, 0) + v for k, v in used.items()}
+            self.usage = {**self.usage, provider: total}
+
     def _read(
-        self, process: subprocess.Popen[str], project_id: str, planning: bool
+        self,
+        process: subprocess.Popen[str],
+        project_id: str,
+        planning: bool,
+        provider: str,
     ) -> None:
         reply = ""
         for raw in process.stdout:
             if process is not self.process:
                 return
+            self._count(provider, providers.usage_of(raw))
             if found := session_of(raw):
                 self.session = (project_id, found)
             for kind, text in providers.parse(raw):

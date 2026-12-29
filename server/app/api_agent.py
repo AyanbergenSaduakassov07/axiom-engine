@@ -5,6 +5,7 @@ Started by the app as a child process. The key arrives in AXIOM_API_KEY and is n
 
 import asyncio
 import json
+import logging
 import os
 import sys
 import urllib.request
@@ -13,19 +14,20 @@ from fastmcp import Client
 
 from app.config import data_dir
 from app.mcp_server import create_server
+from app.providers import NoRedirect
 from app.store import Store
 
 MAX_TURNS = 12
 
 
+def say_usage(input_tokens: int, output_tokens: int) -> None:
+    usage = {"input_tokens": input_tokens, "output_tokens": output_tokens}
+    sys.stdout.write(json.dumps({"type": "usage", "usage": usage}) + "\n")
+
+
 def say(kind: str, text: str) -> None:
     sys.stdout.write(json.dumps({"axiom": kind, "text": text}) + "\n")
     sys.stdout.flush()
-
-
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args: object) -> None:
-        return None  # the key must not follow a redirect to another host
 
 
 def chat(base_url: str, body: dict) -> dict:
@@ -41,21 +43,23 @@ def chat(base_url: str, body: dict) -> dict:
 
 
 async def run(base_url: str, model: str, prompt: str) -> None:
-    async with Client(create_server(Store(data_dir()))) as client:
+    server = create_server(Store(data_dir()))
+    async with Client(server) as client:
         tools = [
             {"type": "function", "function": {
-                "name": t.name, "description": t.description, "parameters": t.inputSchema}}
+                "name": t.name, "description": t.description, "parameters": t.input_schema}}
             for t in await client.list_tools()
         ]  # fmt: skip
         messages = [
-            {"role": "system", "content": client.initialize_result.instructions or ""},
+            {"role": "system", "content": server.instructions or ""},
             {"role": "user", "content": prompt},
         ]
         for _ in range(MAX_TURNS):
             body = {"model": model, "messages": messages, "tools": tools}
-            message = (await asyncio.to_thread(chat, base_url, body))["choices"][0][
-                "message"
-            ]
+            answer = await asyncio.to_thread(chat, base_url, body)
+            used = answer.get("usage") or {}
+            say_usage(used.get("prompt_tokens", 0), used.get("completion_tokens", 0))
+            message = answer["choices"][0]["message"]
             messages.append(message)
             if message.get("content"):
                 say("agent", message["content"])
@@ -79,6 +83,7 @@ async def run(base_url: str, model: str, prompt: str) -> None:
 
 
 if __name__ == "__main__":
+    logging.disable(logging.WARNING)  # library notices would show up as agent errors
     try:
         asyncio.run(run(sys.argv[1], sys.argv[2], sys.stdin.read()))
     except (OSError, KeyError, ValueError) as exc:

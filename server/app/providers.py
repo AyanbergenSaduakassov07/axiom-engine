@@ -3,6 +3,7 @@
 import json
 import shutil
 import sys
+import urllib.request
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -31,6 +32,11 @@ NOTES = {
     "computer and loads your global Codex instructions.",
     "api": "Any OpenAI-compatible API. Only Axiom tools. The key is kept in memory, never saved.",
 }
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args: object) -> None:
+        return None  # the key must not follow a redirect to another host
 
 
 def available() -> list[dict[str, Any]]:
@@ -142,3 +148,35 @@ def parse(raw: str) -> list[tuple[str, str]]:
     elif kind in ("error", "turn.failed"):
         out.append(("error", str(event.get("message") or event.get("error"))))
     return out
+
+
+def usage_of(raw: str) -> dict[str, float]:
+    """Tokens and cost a run reported, from any provider; empty if the line has none."""
+    try:
+        event = json.loads(raw)
+        if event.get("type") not in ("result", "turn.completed", "usage"):
+            return {}
+        used = event["usage"]
+        keys = (
+            "input_tokens",
+            "cache_read_input_tokens",
+            "cache_creation_input_tokens",
+        )
+        return {
+            "input": sum(used.get(k) or 0 for k in keys),
+            "output": used.get("output_tokens") or 0,
+            "cost_usd": event.get("total_cost_usd") or 0,
+        }
+    except (json.JSONDecodeError, AttributeError, KeyError, TypeError):
+        return {}
+
+
+def api_models(base_url: str, key: str) -> list[str]:
+    """The models an OpenAI-compatible API offers right now."""
+    validate("api", "any", base_url)
+    request = urllib.request.Request(base_url.rstrip("/") + "/models")
+    if key:
+        request.add_header("Authorization", f"Bearer {key}")
+    with urllib.request.build_opener(NoRedirect).open(request, timeout=20) as response:
+        data = json.load(response)["data"]
+    return sorted(str(m["id"]) for m in data)[:500]

@@ -5,7 +5,7 @@ import Icon from './Icon'
 type Line = { kind: string; text: string }
 type Provider = { id: string; installed: boolean; models: string[]; note: string }
 type Task = { title: string; prompt: string; complexity: string; discipline: string; status: string }
-type State = { running: boolean; providers: Provider[]; lines: Line[]; plan: Task[]; plan_project: string }
+type State = { running: boolean; providers: Provider[]; lines: Line[]; plan: Task[]; plan_project: string; usage?: Record<string, { input: number; output: number; cost_usd: number }> }
 type Project = { head: number; proposals: { state: string }[] }
 
 const NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', api: 'Other API', mcp: 'Antigravity / other' }
@@ -27,6 +27,7 @@ export default function Harness({ projectId, connect, selection, children }: Pro
   const [auto, setAuto] = useState(false)
   const launchedAt = useRef<number | null>(null)
   const launching = useRef(false)
+  const [offered, setOffered] = useState<string[]>([])
   const [error, setError] = useState('')
   const log = useRef<HTMLDivElement>(null)
 
@@ -57,6 +58,7 @@ export default function Harness({ projectId, connect, selection, children }: Pro
   const model = models[provider] ?? ''
   const connection = { provider, model, base_url: baseUrl, api_key: apiKey }
   const ready = Boolean(projectId && info?.installed && !state.running)
+  const used = state.usage?.[provider]
   const plan = state.plan_project === projectId ? state.plan : []
   const next = plan.findIndex((t) => t.status === 'queued')
 
@@ -124,6 +126,17 @@ export default function Harness({ projectId, connect, selection, children }: Pro
         <div className="api">
           <input aria-label="API address" placeholder="https://…/v1" value={baseUrl} onChange={(e) => (setBaseUrl(e.target.value), remember('api-url', e.target.value))} />
           <input aria-label="API key" type="password" autoComplete="off" placeholder="API key (not saved)" value={apiKey} onChange={(e) => setApiKey(e.target.value)} />
+          <button
+            type="button"
+            onClick={() =>
+              request('/agent/models', connection)
+                .then((r) => r.json())
+                .then((r: { models: string[] }) => (setOffered(r.models), setError('')))
+                .catch((e: Error) => setError(e.message))
+            }
+          >
+            {offered.length ? `${offered.length} models` : 'Load models'}
+          </button>
         </div>
       )}
       {tab === 'swarm' && plan.length > 0 && (
@@ -193,7 +206,14 @@ export default function Harness({ projectId, connect, selection, children }: Pro
         />
         <div className="composer-bar">
           {provider === 'api' ? (
-            <input aria-label="Model" placeholder="model name" value={model} onChange={(e) => pick(e.target.value)} />
+            <>
+              <input aria-label="Model" list="api-models" placeholder="model name" value={model} onChange={(e) => pick(e.target.value)} />
+              <datalist id="api-models">
+                {offered.map((m) => (
+                  <option key={m} value={m} />
+                ))}
+              </datalist>
+            </>
           ) : (
             <select aria-label="Model" value={model} onChange={(e) => pick(e.target.value)} disabled={!info?.models.length}>
               {info?.models.map((m) => (
@@ -214,6 +234,12 @@ export default function Harness({ projectId, connect, selection, children }: Pro
           )}
         </div>
       </form>
+      {used && (
+        <p className="usage">
+          Since start: {used.input.toLocaleString()} tokens in, {used.output.toLocaleString()} out
+          {used.cost_usd > 0 && `, about $${used.cost_usd.toFixed(3)} at API prices`}
+        </p>
+      )}
       <details className="terminal" key={provider} open={provider === 'mcp'}>
         <summary>Connect your own tool</summary>
         Claude Code in a terminal:

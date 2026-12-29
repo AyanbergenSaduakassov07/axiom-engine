@@ -13,7 +13,7 @@ def test_api_agent_proposes_through_the_axiom_tools_and_keeps_the_key_private(tm
     seen = []
     arguments = {
         "project_id": pid,
-        "base_revision": 0,
+        "base": 0,
         "operations": [{"op": "level.create", "id": "L1"}],
         "note": "level",
     }
@@ -51,7 +51,7 @@ def test_api_agent_proposes_through_the_axiom_tools_and_keeps_the_key_private(tm
         time.sleep(0.2)
     server.shutdown()
 
-    assert seen == ["Bearer k", "Bearer k"]
+    assert seen == ["Bearer k", "Bearer k"], run.lines
     assert [p["state"] for p in store.project(pid)["proposals"]] == [
         "AWAITING_APPROVAL"
     ]
