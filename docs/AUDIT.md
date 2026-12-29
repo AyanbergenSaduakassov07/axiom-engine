@@ -19,7 +19,7 @@ Written by the AI that built the app, reading it as a civil engineer and as an A
 | No rooms, slabs or roofs drawn by hand (agents only) | Medium | Open |
 | No measure tool | Medium | Fixed |
 | No sections, elevations with dimensions, or title block | Medium | Open |
-| Walls have no layers or materials; no quantities schedule | Medium | Partly fixed: CSV quantities schedule from the model (not checked against a KZ estimating norm); layers and materials open |
+| Walls have no layers or materials; no quantities schedule | Medium | Fixed: CSV quantities schedule from the model; three layered wall types (by hand in Properties or by agents), exported as IfcMaterialLayerSet, with material volumes for typed walls. The layer values are illustrative, nothing is checked against a KZ norm and there are no thermal claims; no custom types, no layered slabs or roofs |
 | No redo | Medium | Fixed |
 | Cannot import IFC or DXF | High for real projects | Open |
 | Norm checks are draft rules and mostly "not evaluated" on small models | High | Open: needs model data and an engineer to verify rules |

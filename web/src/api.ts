@@ -13,6 +13,7 @@ export type Element = {
   offset?: number
   width?: number
   thickness?: number
+  wall_type?: string
   height?: number
   sill?: number
   name?: string
