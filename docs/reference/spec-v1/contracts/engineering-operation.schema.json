@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.axiom.studio/eop/1.0.0/engineering-operation.schema.json",
+  "title": "Axiom Engineering Operation Proposal",
+  "description": "Design-stage typed proposal. A conforming JSON instance is not authorization to execute.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "operation_id", "project_id", "model_id", "target", "base_revision", "idempotency_key", "task_id", "author_principal", "initiating_user", "scope", "operation_type", "parameters", "risk", "approval"],
+  "properties": {
+    "schema_version": {"type": "string", "const": "1.0.0"},
+    "operation_id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "project_id": {"type": "string", "minLength": 1},
+    "model_id": {"type": "string", "minLength": 1},
+    "target": {"$ref": "model-target.schema.json"},
+    "base_revision": {"type": "string", "minLength": 1},
+    "idempotency_key": {"type": "string", "minLength": 8, "maxLength": 256},
+    "task_id": {"type": "string", "minLength": 1},
+    "author_principal": {"type": "string", "minLength": 1},
+    "initiating_user": {"type": "string", "minLength": 1},
+    "scope": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "element_ids": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+        "discipline": {"type": "string"},
+        "level_ids": {"type": "array", "items": {"type": "string"}},
+        "drawing_ids": {"type": "array", "items": {"type": "string"}},
+        "bounding_box_mm": {"type": "array", "items": {"type": "number"}, "minItems": 6, "maxItems": 6}
+      }
+    },
+    "operation_type": {
+      "type": "string",
+      "enum": ["project.inspect", "element.query", "geometry.preview", "element.set_property", "element.translate", "element.create_wall", "element.create_level", "element.create_grid", "element.create_column", "cad.layer.create", "cad.line.create", "cad.polyline.create", "cad.block.insert", "cad.annotation.create", "cad.object.translate", "artifact.export_ifc", "artifact.export_dxf", "document.save", "audit.run"]
+    },
+    "parameters": {"type": "object"},
+    "preconditions": {"type": "array", "items": {"type": "object", "required": ["kind", "value"], "properties": {"kind": {"type": "string"}, "value": {}}, "additionalProperties": false}},
+    "risk": {"enum": ["read-only", "low", "medium", "high", "critical"]},
+    "constraints": {"type": "array", "items": {"type": "object", "required": ["kind"], "properties": {"kind": {"type": "string"}, "value": {}}, "additionalProperties": false}},
+    "requested_effects": {"type": "array", "items": {"type": "string"}},
+    "approval": {"type": "object", "additionalProperties": false, "required": ["required", "approval_id"], "properties": {"required": {"type": "boolean"}, "approval_id": {"type": ["string", "null"]}}},
+    "context_provenance": {"type": "array", "items": {"type": "string"}}
+  }
+}

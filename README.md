@@ -1,0 +1,22 @@
+# Axiom Agents
+
+Build building models by prompt, using your own AI agent. Nothing changes without your approval.
+
+Part of **Axiom Studio**: Axiom BIM (IFC auditing, separate repo), **Axiom Agents** (this repo), Axiom CAD-to-BIM (later).
+
+Status: planning complete, no code yet.
+
+| Read | For |
+|---|---|
+| [docs/PRD.md](docs/PRD.md) | What and for whom |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How it fits together |
+| [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | Technical requirements |
+| [docs/REPOS.md](docs/REPOS.md) | Open source we reuse, licences |
+| [docs/PLAN.md](docs/PLAN.md) | Stages and exit tests |
+| [docs/PROMPTS.md](docs/PROMPTS.md) | Build prompts for coding agents |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | Why, including the tech stack |
+| [docs/ALTERNATIVES.md](docs/ALTERNATIVES.md) | Open-source Revit and AutoCAD alternatives |
+| [docs/EVALS.md](docs/EVALS.md), [docs/SECURITY.md](docs/SECURITY.md), [docs/RISKS.md](docs/RISKS.md) | Quality and safety |
+| [docs/DISCOVERY.md](docs/DISCOVERY.md), [docs/DEMO.md](docs/DEMO.md) | Pilots and demo |
+| [docs/GLOSSARY.md](docs/GLOSSARY.md) | Terms |
+| `docs/reference/` | Old spec, orchestration notes, research. Background only; `docs/` above wins |

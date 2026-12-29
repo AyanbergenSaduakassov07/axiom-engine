@@ -1,0 +1,13 @@
+.env
+.env.*
+.venv/
+node_modules/
+__pycache__/
+dist/
+build/
+bin/
+obj/
+*.sqlite
+data/
+.claude/settings.local.json
+.playwright-mcp/

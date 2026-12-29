@@ -1,0 +1,36 @@
+# Illustrative configuration; organization policy overrides project preferences.
+apiVersion: axiom.studio/v1alpha1
+kind: EngineeringProject
+metadata:
+  id: prj-office-pilot
+  name: Office Pilot — internal fixture
+spec:
+  organization: org-example
+  region: KZ
+  mode: linked-cad-bim
+  units:
+    length: mm
+    angle: deg
+  base_revisions:
+    revit: R42
+    autocad: C19
+  source_of_truth:
+    geometric_model: revit
+    drawing_documentation: autocad
+  standards:
+    packs: [ifc-information-baseline@0.1.0, project-design-criteria@0.1.0]
+    source_verification_required: true
+  data_policy:
+    inference: redacted-cloud
+    share_native_files_to_team_server: false
+    allow_raw_model_in_provider_context: false
+  agents:
+    scheduling: dynamic
+    max_parallel_read_workers: 2
+    max_native_writers_per_document: 1
+    per_task_budget_usd: 5.0
+  safety:
+    auto_approve: [read-only]
+    high_risk_requires_human: true
+    prohibit_arbitrary_native_code: true
+    offline_team_write: false

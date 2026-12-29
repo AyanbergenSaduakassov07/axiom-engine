@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.axiom.studio/eop/1.0.0/model-target.schema.json",
+  "title": "Axiom native model target",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["application", "host_session_id", "document_token"],
+  "properties": {
+    "application": {"enum": ["revit", "autocad", "ifc"]},
+    "host_session_id": {"type": "string", "minLength": 1},
+    "document_token": {"type": "string", "minLength": 1},
+    "host_year": {"type": "integer", "minimum": 2022, "maximum": 2099},
+    "host_process_id": {"type": "integer", "minimum": 1},
+    "native_document_uri": {"type": "string"},
+    "target_generation": {"type": "integer", "minimum": 0}
+  }
+}

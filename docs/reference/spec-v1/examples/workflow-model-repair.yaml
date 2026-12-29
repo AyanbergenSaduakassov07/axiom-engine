@@ -1,0 +1,36 @@
+# Concept workflow; executor enforces actual auth, revision and policy checks.
+apiVersion: axiom.studio/v1alpha1
+kind: AxiomWorkflow
+metadata:
+  id: model-audit-repair
+spec:
+  description: Inspect approved IFC audit, propose reversible native property repairs.
+  stages:
+    - id: inspect
+      type: axiom.bim.audit
+      outputs: [findings, revision, pack_versions]
+    - id: select_safe_candidates
+      dependsOn: [inspect]
+      type: agent.plan
+      guard: only-authoritatively-mapped-data-quality-findings
+      outputs: [proposals, unknowns]
+    - id: preview
+      dependsOn: [select_safe_candidates]
+      type: operation.preview
+      requires: [current-document, current-revision, resource-claim]
+    - id: human_review
+      dependsOn: [preview]
+      type: human.approval
+      bindsTo: [proposal_hash, model_id, revision, actor]
+    - id: execute
+      dependsOn: [human_review]
+      type: host.execute_typed
+      requires: [valid_lease_epoch, approved_operation, host_target_guard]
+    - id: verify
+      dependsOn: [execute]
+      type: axiom.bim.audit
+      mustUse: [native_readback, same_rules_pack]
+    - id: receipt
+      dependsOn: [verify]
+      type: report.publish_receipt
+      include: [before_after, audit_deltas, unresolved, rollback_reference]
