@@ -25,7 +25,7 @@ The first three sections describe the code as of commit dfd1537 (46 server tests
 | Cancel | `terminate()` on the agent process | `runner.py:AgentRun.cancel` |
 | Resume | Claude chat follow-ups only, while the app keeps running | `runner.py:AgentRun._launch`, `runner.py:session_of` |
 | Tokens | Totals per provider since app start; plan limits as the CLI reports them | `runner.py:AgentRun._count`, `providers.py:usage_of`, `quota.py` |
-| Event log | Hash-chained rows for proposed, applied, rejected, undone, redone | `store.py:Store._event` |
+| Event log | Timed, hash-chained rows for proposed, stale, rebased, applied, rejected, undone, redone; verified on read | `store.py:Store._event`, `Store.verify_events` |
 
 ## In progress (another agent, branch `agent/agents`, uncommitted, not run by this review)
 - Swarm spending cap: tasks started and tokens, checked before a task starts (`runner.py:AgentRun.run_task`).
@@ -35,17 +35,17 @@ The first three sections describe the code as of commit dfd1537 (46 server tests
 ## Missing
 | Topic | Gap today |
 |---|---|
-| Parallel tasks, shared model | One approval marks **every** other waiting proposal `STALE`, disjoint or not (`store.py:Store._advance`). No rebase, composer or claims |
+| Parallel tasks, shared model | One approval marks **every** other waiting proposal `STALE` (`store.py:Store._advance`). A disjoint one can be rebased by hand through the API (no button yet). No composer or claims |
 | Task state | A task is only `queued` or `launched`. The browser treats any change of head as "applied", so a hand edit made while a task runs counts as its result (`Harness.tsx`) |
 | Dependencies | Tasks have list order only; the server accepts any index (`runner.py:AgentRun.run_task`) |
 | Norm check and retry | Not automatic, result not stored, no retry. `mcp_server.py:GUIDE` also says "No engineering checks are run", which contradicts its own `check_proposal` line |
 | Cancel and resume | No forced kill, process group or time limit. Swarm stops if the tab closes; plan is lost on restart; Codex is `--ephemeral` |
 | Token budget | Chat runs are uncapped; the in-progress cap cannot stop a running task |
-| Audit trail | Events have no time; nothing verifies the chain; no event for `STALE` or agent runs; `run_id` is never filled; MCP author is just `agent`; no `write_set`, approval or receipt tables |
+| Audit trail | No events for agent runs or check results; rows cut off the end of the chain go unnoticed; the app does not yet pass `run_id`; MCP author is just `agent`; no `write_set`, approval or receipt tables |
 | Team use | One token, one actor `human`, loopback only, SQLite. No members, roles or per-agent token scopes |
 
 ## Next tasks, ranked
-Run tests with `cd server && uv run pytest <file>::<test>`. None of these tests exists yet.
+Run tests with `cd server && uv run pytest <file>::<test>`. Only the tests of tasks marked built or partial exist.
 
 ### 1. Tie each proposal to its run; task state comes from the server
 - Files: `providers.py`, `mcp_server.py`, `runner.py`, `store.py`, `history.py`, `web/src/Harness.tsx`.
@@ -53,6 +53,7 @@ Run tests with `cd server && uv run pytest <file>::<test>`. None of these tests 
 - Test `tests/test_tasks.py::test_hand_edit_does_not_complete_a_task`: launch task 0 with a fake agent that proposes nothing, apply an unrelated edit, then a new `AgentRun` on the same folder reports task 0 `failed`.
 
 ### 2. Rebase a stale proposal when the changes are disjoint
+- Status 2026-12-29: server built and tested; the `Card.tsx` button is not. Any change to the levels also keeps a proposal stale.
 - Files: `store.py`, `main.py`, `web/src/Card.tsx`.
 - Behaviour: `POST /api/proposals/{id}/rebase` (human). If every element the proposal read or changed is the same at head as at its base, replay the operations. If the new diff and changed values match the old ones, create a new proposal with a new digest, still awaiting approval. Otherwise refuse and name the elements. Geometric clashes between disjoint walls are not detected.
 - Test `tests/test_rebase.py::test_only_disjoint_proposals_rebase`: on walls w1, w2, propose a door in w1 and a window in w2; approve one, rebase and approve the other, both exist. Then move w1 and add a door to w1 from one base: after approving the move, rebasing the door raises `Refused`.
@@ -68,6 +69,7 @@ Run tests with `cd server && uv run pytest <file>::<test>`. None of these tests 
 - Test `tests/test_autocheck.py::test_one_retry_then_human`: a checker stub that always fails leads to exactly two agent launches and one waiting proposal; an `unavailable` stub leads to one launch.
 
 ### 5. Complete the audit trail
+- Status 2026-12-29: partial. Built: event time, `stale` and `rebased` events, `run_id` when the caller gives one, `verify_events()`, the events route, migration. Not built: run start/end and check result events (`runner.py`).
 - Files: `store.py`, `runner.py`, `main.py`.
 - Behaviour: events carry a UTC time inside the hash; new events for `stale`, run start and end (person, provider, model, tokens or `unknown`) and check results. `verify_events()` walks the chain; `GET /api/projects/{id}/events` lists it. Existing databases are migrated without rewriting old hashes.
 - Test `tests/test_audit.py::test_edited_event_breaks_the_chain`: propose and approve, verify passes; change one `actor` with SQL, verify fails at that row.

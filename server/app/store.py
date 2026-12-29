@@ -55,6 +55,10 @@ class Store:
         with self._tx() as db:
             for statement in SCHEMA.split(";"):
                 db.execute(statement)
+            # rows written before events had a time keep NULL and their old hash
+            columns = [r["name"] for r in db.execute("PRAGMA table_info(event)")]
+            if "at" not in columns:
+                db.execute("ALTER TABLE event ADD COLUMN at TEXT")
 
     @contextmanager
     def _tx(self) -> Iterator[sqlite3.Connection]:
@@ -102,6 +106,28 @@ class Store:
     def proposal(self, proposal_id: str) -> dict[str, Any]:
         with self._tx() as db:
             return self._proposal(db, proposal_id)
+
+    def events(self, project_id: str) -> list[dict[str, Any]]:
+        with self._tx() as db:
+            self._project(db, project_id)
+            rows = db.execute(
+                "SELECT * FROM event WHERE project=? ORDER BY seq", (project_id,)
+            ).fetchall()
+        return [{**dict(r), "data": json.loads(r["data"])} for r in rows]
+
+    def verify_events(self) -> int | None:
+        """`seq` of the first event that does not fit the chain, or None if all do."""
+        # shortcut: rows cut off the end are not noticed; keep the head hash outside this file for that
+        prev = ""
+        with self._tx() as db:
+            for r in db.execute("SELECT * FROM event ORDER BY seq"):
+                parts = [prev, r["project"], r["actor"], r["kind"], r["data"]]
+                if r["at"] is not None:
+                    parts.append(r["at"])
+                if r["prev"] != prev or r["hash"] != _sha(*parts):
+                    return r["seq"]
+                prev = r["hash"]
+        return None
 
     def proposal_ifc(self, proposal_id: str) -> bytes:
         p = self.proposal(proposal_id)
@@ -168,6 +194,7 @@ class Store:
                 author,
                 "proposed",
                 {"proposal": proposal_id, "digest": digest},
+                run_id,
             )
             return self._proposal(db, proposal_id)
 
@@ -181,31 +208,19 @@ class Store:
                 return p
             if p["state"] != "AWAITING_APPROVAL":
                 raise Refused(f"proposal is {p['state']}")
-            actual = _sha(
-                p["project"], str(p["base"]), _dump(p["operations"]), _dump(p["result"])
-            )
-            if actual != digest:
-                raise Refused("the stored proposal was altered after it was made")
+            self._unaltered(p, digest)
             head = self._project(db, p["project"])["head"]
             stale = p["base"] != head
             if stale:
-                db.execute(
-                    "UPDATE proposal SET state='STALE' WHERE id=?", (proposal_id,)
-                )
+                self._stale(db, p["project"], p)
             else:
-                row = db.execute(
-                    "SELECT result FROM proposal WHERE id=?", (proposal_id,)
-                ).fetchone()
-                self._advance(
-                    db,
-                    p["project"],
-                    head,
-                    json.loads(row["result"]),
-                    p["note"] or "change",
-                )
+                # applied first, so that _advance does not mark it stale
                 db.execute(
                     "UPDATE proposal SET state='APPLIED', applied=? WHERE id=?",
                     (head + 1, proposal_id),
+                )
+                self._advance(
+                    db, p["project"], head, p["result"], p["note"] or "change"
                 )
                 self._event(
                     db,
@@ -213,6 +228,7 @@ class Store:
                     user,
                     "applied",
                     {"proposal": proposal_id, "digest": digest},
+                    p["run_id"],
                 )
         if stale:
             raise Refused("STALE: the model changed after this was proposed")
@@ -226,8 +242,57 @@ class Store:
             db.execute(
                 "UPDATE proposal SET state='REJECTED' WHERE id=?", (proposal_id,)
             )
-            self._event(db, p["project"], user, "rejected", {"proposal": proposal_id})
+            data = {"proposal": proposal_id}
+            self._event(db, p["project"], user, "rejected", data, p["run_id"])
             return self._proposal(db, proposal_id)
+
+    def rebase(self, proposal_id: str, user: str) -> dict[str, Any]:
+        """A NEW proposal from a stale one, only if it does exactly what was proposed before.
+
+        Nothing is applied: the new digest needs its own approval. Geometric clashes between
+        elements the model rules do not relate are not detected.
+        """
+        with self._tx() as db:
+            p = self._proposal(db, proposal_id)
+            if p["state"] != "STALE":
+                raise Refused("only a stale proposal can be rebased")
+            self._unaltered(p, p["digest"])
+            head = self._project(db, p["project"])["head"]
+            base_doc = self._doc(db, p["project"], p["base"])
+            head_doc = self._doc(db, p["project"], head)
+        before, after = base_doc["elements"], head_doc["elements"]
+        result, changes = p["result"]["elements"], p["diff"]
+        written = changes["added"] + changes["changed"]
+        touched = {*p["read_set"], *written, *changes["removed"]}
+        # the level and host wall of everything written must be as reviewed too
+        touched |= {
+            result[k][ref] for k in written for ref in ("level", "wall") if ref in result[k]
+        }
+        moved = sorted(k for k in touched if before.get(k) != after.get(k))
+        if moved:
+            raise Refused(f"STALE: changed since it was proposed: {', '.join(moved)}")
+        # levels set elevations by their order, which no per-element comparison shows
+        stacks = [
+            [(k, v) for k, v in els.items() if v["type"] == "level"]
+            for els in (before, after)
+        ]
+        if stacks[0] != stacks[1]:
+            raise Refused("STALE: the levels changed since it was proposed")
+        try:
+            new = model.apply(head_doc, p["operations"])
+        except model.OperationError as exc:
+            raise Refused(f"STALE: no longer applies: {exc}") from exc
+        if model.diff(head_doc, new) != changes or any(
+            new["elements"][k] != result[k] for k in written
+        ):
+            raise Refused("STALE: it would now change something else; propose again")
+        out = self.propose(
+            p["project"], head, p["operations"], p["author"], p["note"], p["run_id"]
+        )
+        with self._tx() as db:
+            data = {"from": proposal_id, "proposal": out["id"], "digest": out["digest"]}
+            self._event(db, p["project"], user, "rebased", data, p["run_id"])
+        return out
 
     def undo(self, project_id: str, expected_head: int, user: str) -> int:
         """A new revision equal to the one before `expected_head`; history is never removed."""
@@ -301,6 +366,20 @@ class Store:
         out["result"] = json.loads(out["result"])
         return out
 
+    def _unaltered(self, p: dict[str, Any], digest: str) -> None:
+        actual = _sha(
+            p["project"], str(p["base"]), _dump(p["operations"]), _dump(p["result"])
+        )
+        if actual != digest:
+            raise Refused("the stored proposal was altered after it was made")
+
+    def _stale(
+        self, db: sqlite3.Connection, project_id: str, p: dict[str, Any]
+    ) -> None:
+        db.execute("UPDATE proposal SET state='STALE' WHERE id=?", (p["id"],))
+        data = {"proposal": p["id"]}
+        self._event(db, project_id, "server", "stale", data, p["run_id"])
+
     def _original(self, db: sqlite3.Connection, project_id: str, number: int) -> int:
         """The revision whose content `number` has."""
         row = db.execute(
@@ -332,10 +411,11 @@ class Store:
     ) -> None:
         self._revision(db, project_id, head + 1, doc, note)
         # proposals made against an older model can no longer be applied
-        db.execute(
-            "UPDATE proposal SET state='STALE' WHERE project=? AND state='AWAITING_APPROVAL'",
+        for row in db.execute(
+            "SELECT id, run_id FROM proposal WHERE project=? AND state='AWAITING_APPROVAL'",
             (project_id,),
-        )
+        ).fetchall():
+            self._stale(db, project_id, dict(row))
         db.execute("UPDATE project SET head=? WHERE id=?", (head + 1, project_id))
 
     def _event(
@@ -345,18 +425,14 @@ class Store:
         actor: str,
         kind: str,
         data: dict[str, Any],
+        run_id: str | None = None,
     ) -> None:
         last = db.execute("SELECT hash FROM event ORDER BY seq DESC LIMIT 1").fetchone()
         prev = last["hash"] if last else ""
-        body = _dump(data)
+        body = _dump({**data, "run_id": run_id} if run_id else data)
+        at = _now()
+        digest = _sha(prev, project_id, actor, kind, body, at)
         db.execute(
-            "INSERT INTO event(project, actor, kind, data, prev, hash) VALUES(?,?,?,?,?,?)",
-            (
-                project_id,
-                actor,
-                kind,
-                body,
-                prev,
-                _sha(prev, project_id, actor, kind, body),
-            ),
+            "INSERT INTO event(project, actor, kind, data, prev, hash, at) VALUES(?,?,?,?,?,?,?)",
+            (project_id, actor, kind, body, prev, digest, at),
         )
