@@ -30,6 +30,9 @@ const TOOLS: { tool: Tool; label: string; keys: string; icon: IconName }[] = [
   { tool: 'copy', label: 'Copy', keys: 'CO', icon: 'copy' },
   { tool: 'rotate', label: 'Rotate', keys: 'RO', icon: 'rotate' },
   { tool: 'mirror', label: 'Mirror', keys: 'MM', icon: 'mirror' },
+  { tool: 'offset', label: 'Offset', keys: 'OF', icon: 'offset' },
+  { tool: 'trim', label: 'Trim', keys: 'TR', icon: 'trim' },
+  { tool: 'opening', label: 'Opening', keys: 'OP', icon: 'opening' },
   { tool: 'measure', label: 'Measure', keys: 'DI', icon: 'measure' },
 ]
 const HINTS: Partial<Record<Tool, string>> = {
@@ -39,14 +42,17 @@ const HINTS: Partial<Record<Tool, string>> = {
   move: 'Select an element, click a base point, then the target.',
   copy: 'Select an element, click a base point, then where the copy goes.',
   measure: 'Click two points to measure.',
+  offset: 'Select a wall, beam or axis, then click the side for the parallel copy.',
+  trim: 'Click two walls to trim or extend them into a corner.',
+  opening: 'Click two opposite corners of a hole in a slab or roof.',
   beam: 'Click the two ends of a beam.',
   stair: 'Click the bottom of the stair, then the top.',
   rotate: 'Select an element, click the centre, then type degrees and press Enter, or click a direction.',
   mirror: 'Select an element, click two points of the mirror axis. A copy is made; Alt-click the second to flip the original.',
 }
 // Revit's split: what creates elements, and what acts on them. A tool not listed here is a Build tool.
-const EDIT_TOOLS: Tool[] = ['select', 'move', 'copy', 'rotate', 'mirror', 'measure']
-const TYPES = ['wall', 'door', 'window', 'column', 'beam', 'stair', 'slab', 'roof', 'space', 'grid']
+const EDIT_TOOLS: Tool[] = ['select', 'move', 'copy', 'rotate', 'mirror', 'offset', 'trim', 'measure']
+const TYPES = ['wall', 'door', 'window', 'column', 'beam', 'stair', 'slab', 'roof', 'opening', 'space', 'grid']
 
 const startTheme = (): Theme =>
   (localStorage.getItem('axiom-theme') as Theme) ?? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
@@ -146,7 +152,7 @@ export default function App() {
 
   const remove = () => {
     if (!selection || selection.type === 'level') return
-    const hosted = elements.filter(([, el]) => el.wall === picked).map(([id]) => id)
+    const hosted = elements.filter(([, el]) => el.wall === picked || el.slab === picked).map(([id]) => id)
     if (!project || waiting) return setError('Approve or reject the waiting proposal before drawing.')
     const operations = [...hosted, picked].map((id) => ({ op: 'element.delete', id }))
     run(() => request(`/projects/${project.id}/edit`, { base: project.head, operations }))
@@ -313,7 +319,7 @@ export default function App() {
                 </summary>
                 <ul>
                   {elements
-                    .filter(([, el]) => (el.level ?? shown.elements[el.wall ?? '']?.level) === id)
+                    .filter(([, el]) => (el.level ?? shown.elements[el.wall ?? el.slab ?? '']?.level) === id)
                     .map(([child, el]) => (
                       <li key={child}>
                         <button title={`${el.type}, id ${child}`} aria-current={child === picked} onClick={() => (setPicked(child), setActiveLevel(id))}>

@@ -39,6 +39,7 @@ function shapes(id: string, el: Element, model: Model, levels: ReturnType<typeof
     const base = levels.get(wall.level!)!.z + (el.sill ?? 0)
     return [along(wall, el.offset!, el.offset! + el.width!, base, base + el.height!, (wall.thickness ?? 0.2) * 0.4)]
   }
+  if (el.type === 'opening') return [] // drawn as a hole in its slab
   const level = levels.get(el.level!)!
   if (el.at) {
     const height = el.height ?? level.height
@@ -49,6 +50,9 @@ function shapes(id: string, el: Element, model: Model, levels: ReturnType<typeof
   }
   if (el.points) {
     const shape = new THREE.Shape(el.points.map(([x, y]) => new THREE.Vector2(x, y)))
+    for (const hole of Object.values(model.elements).filter((o) => o.slab === id)) {
+      shape.holes.push(new THREE.Path(hole.points!.map(([x, y]) => new THREE.Vector2(x, y))))
+    }
     const thickness = el.type === 'space' ? 0.01 : el.thickness!
     const geometry = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false })
     geometry.translate(0, 0, el.type === 'roof' ? level.z + level.height - thickness : el.type === 'space' ? level.z : level.z - thickness)

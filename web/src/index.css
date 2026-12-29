@@ -207,6 +207,7 @@ meter { width: 100%; height: 6px; }
 .ribbon { scrollbar-width: thin; }
 .el.beam polygon, .el.stair polygon { stroke: var(--wall); stroke-width: 0.03; pointer-events: all; }
 .el.beam polygon { stroke-dasharray: 0.2 0.1; }
+.el.opening polygon { pointer-events: all; }
 .el polyline { fill: none; stroke: var(--muted); stroke-width: 0.02; }
 .el.beam.added polygon, .el.beam.changed polygon, .el.stair.added polygon, .el.stair.changed polygon { stroke: var(--accent); stroke-width: 0.06; }
 .el.beam.selected polygon, .el.stair.selected polygon { stroke: var(--hv); stroke-width: 0.06; }
