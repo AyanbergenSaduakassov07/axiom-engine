@@ -28,7 +28,7 @@ def fake_agent(monkeypatch):
     script = f"print({chr(10).join(json.dumps(x) for x in lines)!r})"
     calls = []
 
-    def command(*args):
+    def command(*args, **kwargs):
         calls.append(args)
         return [sys.executable, "-c", script]
 
@@ -171,7 +171,9 @@ def test_an_unfinished_task_comes_back_queued(tmp_path, monkeypatch, ending):
     script = (
         "import time; time.sleep(30)" if ending != "failed" else "raise SystemExit(1)"
     )
-    monkeypatch.setattr(providers, "command", lambda *a: [sys.executable, "-c", script])
+    monkeypatch.setattr(
+        providers, "command", lambda *a, **k: [sys.executable, "-c", script]
+    )
     run.run_task(PID, 1, Connection())
     if ending == "failed":
         wait(run)
@@ -183,7 +185,9 @@ def test_an_unfinished_task_comes_back_queued(tmp_path, monkeypatch, ending):
     again.retry()  # the UI calls this after a pause: the done task must stay done
     assert [t["status"] for t in again.plan] == ["launched", "queued"]
     assert AgentRun(tmp_path).plan == again.plan
-    monkeypatch.setattr(providers, "command", lambda *a: [sys.executable, "-c", ""])
+    monkeypatch.setattr(
+        providers, "command", lambda *a, **k: [sys.executable, "-c", ""]
+    )
     again.run_task(PID, 1, Connection())
     wait(again)
     assert "interrupted" not in again.plan[1]

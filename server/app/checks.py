@@ -9,6 +9,7 @@ import logging
 import os
 import subprocess
 import tempfile
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -43,7 +44,9 @@ def unavailable(reason: str) -> dict[str, Any]:
     return {"status": "unavailable", "reason": reason, "note": DISCLAIMER}
 
 
-def check(ifc: bytes, building_use: str) -> dict[str, Any]:
+def check(
+    ifc: bytes, building_use: str, limit: int | None = MAX_FINDINGS
+) -> dict[str, Any]:
     if building_use not in BUILDING_USES:
         raise ValueError(f"building_use must be one of {', '.join(BUILDING_USES)}")
     directory = bim_dir()
@@ -95,5 +98,40 @@ def check(ifc: bytes, building_use: str) -> dict[str, Any]:
         "note": DISCLAIMER,
         "total_findings": len(result["findings"]),
         **result,
-        "findings": result["findings"][:MAX_FINDINGS],
+        "findings": result["findings"][:limit],
+    }
+
+
+def _key(finding: dict[str, Any]) -> tuple[str, str]:
+    return finding["rule"], str(finding["element"])
+
+
+def new_findings(
+    proposed: bytes, head: bytes | None, building_use: str
+) -> dict[str, Any]:
+    """The fails and errors a proposal adds to the current model (`head` None: it is empty).
+
+    "unavailable" for either model means UNKNOWN, never a pass.
+    """
+    after = check(proposed, building_use, limit=None)
+    before = check(head, building_use, limit=None) if head else None
+    for result in (after, before):
+        if result and result["status"] != "done":
+            return {**unavailable(result["reason"]), "verdict": "UNKNOWN"}
+    old = Counter(_key(f) for f in (before or {}).get("findings", []))
+    new = []
+    for finding in after["findings"]:
+        if finding["status"] not in ("fail", "error"):
+            continue
+        if old[_key(finding)]:
+            old[_key(finding)] -= 1
+        else:
+            new.append(finding)
+    return {
+        "status": "done",
+        "building_use": building_use,
+        "note": after["note"],
+        "counts": after["counts"],
+        "new_total": len(new),
+        "new": new[:MAX_FINDINGS],
     }

@@ -3,6 +3,8 @@
 import json
 import secrets
 import shlex
+import signal
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 
@@ -245,7 +247,14 @@ def create_app(store: Store, token: str) -> FastAPI:
         agent.cancel()
         return agent.state()
 
-    app = FastAPI(title="Axiom Agents", docs_url=None, redoc_url=None)
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        yield
+        agent.cancel()  # agents run in their own process group, so Ctrl-C misses them
+
+    app = FastAPI(
+        title="Axiom Agents", docs_url=None, redoc_url=None, lifespan=lifespan
+    )
     app.include_router(api)
 
     @app.exception_handler(RequestValidationError)
@@ -281,6 +290,8 @@ def main() -> None:
     import uvicorn
 
     token = secrets.token_urlsafe(32)
+    if hasattr(signal, "SIGHUP"):  # a closed terminal must also stop the agent
+        signal.signal(signal.SIGHUP, lambda *_: signal.raise_signal(signal.SIGTERM))
     # printed, never written to disk
     print(f"Open http://127.0.0.1:8765/#token={token}", flush=True)
     uvicorn.run(

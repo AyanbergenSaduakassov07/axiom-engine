@@ -59,6 +59,9 @@ class Store:
             columns = [r["name"] for r in db.execute("PRAGMA table_info(event)")]
             if "at" not in columns:
                 db.execute("ALTER TABLE event ADD COLUMN at TEXT")
+            columns = [r["name"] for r in db.execute("PRAGMA table_info(proposal)")]
+            if "checks" not in columns:
+                db.execute("ALTER TABLE proposal ADD COLUMN checks TEXT")
 
     @contextmanager
     def _tx(self) -> Iterator[sqlite3.Connection]:
@@ -106,6 +109,14 @@ class Store:
     def proposal(self, proposal_id: str) -> dict[str, Any]:
         with self._tx() as db:
             return self._proposal(db, proposal_id)
+
+    def run_proposals(self, run_id: str) -> list[dict[str, Any]]:
+        """What one agent run proposed (and rebases of it), oldest first."""
+        with self._tx() as db:
+            rows = db.execute(
+                "SELECT id FROM proposal WHERE run_id=? ORDER BY rowid", (run_id,)
+            ).fetchall()
+            return [self._proposal(db, r["id"]) for r in rows]
 
     def events(self, project_id: str) -> list[dict[str, Any]]:
         with self._tx() as db:
@@ -184,7 +195,7 @@ class Store:
         digest = _sha(project_id, str(base), _dump(operations), _dump(new))
         with self._tx() as db:
             db.execute(
-                "INSERT INTO proposal VALUES(?,?,?,?,?,?,?,'AWAITING_APPROVAL',?,?,?,?,?,NULL)",
+                "INSERT INTO proposal VALUES(?,?,?,?,?,?,?,'AWAITING_APPROVAL',?,?,?,?,?,NULL,NULL)",
                 (proposal_id, project_id, base, _dump(operations), _dump(new), _dump(changes), digest,
                  author, run_id, note[:600], _dump(read_set), _now()),
             )  # fmt: skip
@@ -237,7 +248,7 @@ class Store:
     def reject(self, proposal_id: str, user: str) -> dict[str, Any]:
         with self._tx() as db:
             p = self._proposal(db, proposal_id)
-            if p["state"] != "AWAITING_APPROVAL":
+            if p["state"] not in ("AWAITING_APPROVAL", "STALE"):
                 raise Refused(f"proposal is {p['state']}")
             db.execute(
                 "UPDATE proposal SET state='REJECTED' WHERE id=?", (proposal_id,)
@@ -245,6 +256,33 @@ class Store:
             data = {"proposal": proposal_id}
             self._event(db, p["project"], user, "rejected", data, p["run_id"])
             return self._proposal(db, proposal_id)
+
+    def set_checks(self, proposal_id: str, checks: dict[str, Any]) -> None:
+        """Keep what the norm check said with the proposal. It never changes its state."""
+        with self._tx() as db:
+            p = self._proposal(db, proposal_id)
+            db.execute(
+                "UPDATE proposal SET checks=? WHERE id=?",
+                (_dump(checks), proposal_id),
+            )
+            data = {
+                "proposal": proposal_id,
+                "status": checks["status"],
+                "new": len(checks.get("new", [])),
+            }
+            self._event(db, p["project"], "check", "checked", data, p["run_id"])
+
+    def record(
+        self,
+        project_id: str,
+        actor: str,
+        kind: str,
+        data: dict[str, Any],
+        run_id: str,
+    ) -> None:
+        """An audit event that changes no model, such as the start or end of a run."""
+        with self._tx() as db:
+            self._event(db, project_id, actor, kind, data, run_id)
 
     def rebase(self, proposal_id: str, user: str) -> dict[str, Any]:
         """A NEW proposal from a stale one, only if it does exactly what was proposed before.
@@ -367,6 +405,7 @@ class Store:
         for key in ("operations", "diff", "read_set"):
             out[key] = json.loads(out[key])
         out["result"] = json.loads(out["result"])
+        out["checks"] = json.loads(out["checks"]) if out["checks"] else None
         return out
 
     def _unaltered(self, p: dict[str, Any], digest: str) -> None:
