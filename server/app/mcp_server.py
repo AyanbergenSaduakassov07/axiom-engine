@@ -18,7 +18,7 @@ Operations (field `op`; you choose each new `id`, and may use it later in the sa
  wall.move {id, dx, dy}  (joined walls, rooms and slabs follow)
  door.create {id, wall, offset, width=0.9, height=2.1}  (offset from the wall start)
  window.create {id, wall, offset, width=1.5, height=1.5, sill=0.9}
- space.create {id, level, name, points:[[x,y],...]}
+ space.create {id, level, name, points:[[x,y],...]} (outline on the inner wall faces, so its area is the net room area)
  slab.create | roof.create {id, level, points, thickness=0.25}
  column.create {id, level, at, width, depth}; grid.create {id, name, start, end}; element.move {id, dx, dy}; element.copy {id, new_id, dx, dy}; element.set {id, depth| thickness|height|width|offset|sill}; property.set {id, name:"name"|"fire_rating", value}
  beam.create {id, level, start, end, width=0.3, depth=0.5}  (hangs under the level's ceiling)

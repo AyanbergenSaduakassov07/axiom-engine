@@ -131,8 +131,9 @@ def _room(e: Elements, before: Elements, said: str) -> Checks:
         "sizes 4, 4, 5, 5": lengths(of(e, "wall")) == [4.0, 4.0, 5.0, 5.0],
         "walls close": closed(of(e, "wall")),
         "one door": len(of(e, "door")) == 1,
-        "Office is 20 m2": [round(area(s["points"]), 1) for s in of(e, "space")]
-        == [20.0],
+        # net area: a space runs along the inner faces of its 200 mm walls
+        "Office is 18.24 m2": [round(area(s["points"]), 2) for s in of(e, "space")]
+        == [18.24],
     }
 
 

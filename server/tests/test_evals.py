@@ -34,7 +34,13 @@ GOOD = {
         L1,
         *box("L1"),
         add("door", "d", wall="w0", offset=1),
-        add("space", "s", level="L1", name="Office", points=SQUARE),
+        add(
+            "space",
+            "s",
+            level="L1",
+            name="Office",
+            points=[[0.1, 0.1], [4.9, 0.1], [4.9, 3.9], [0.1, 3.9]],
+        ),
     ],
     "columns": [
         L1,

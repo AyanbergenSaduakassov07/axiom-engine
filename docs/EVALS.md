@@ -51,3 +51,5 @@ One run per task says little about reliability: this is a smoke test of common e
 |---|---|---|---|
 | 2026-12-29 | Claude Haiku, low | 5 x 4 m room with door and named space | 5/5, 12 s |
 | 2026-12-29 | Claude Haiku, low | 3 x 3 column grid at 6 m with axes | 4/4, 11 s |
+
+Note 2026-12-29: the `room` failure was the check, not the agent. Room areas are net (inner faces); the check now expects 18.24 m2 and the MCP guide says so. Not re-run.
