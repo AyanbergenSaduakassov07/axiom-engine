@@ -1,0 +1,242 @@
+"""Projects, revisions and proposals in SQLite. Only approve() and undo() create a revision."""
+
+import hashlib
+import json
+import sqlite3
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from app import model
+from app.ifc import schema_errors, to_ifc
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS project(id TEXT PRIMARY KEY, name TEXT NOT NULL, head INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS revision(project TEXT NOT NULL, number INTEGER NOT NULL, doc TEXT NOT NULL,
+  note TEXT NOT NULL, created TEXT NOT NULL, PRIMARY KEY(project, number));
+CREATE TABLE IF NOT EXISTS proposal(id TEXT PRIMARY KEY, project TEXT NOT NULL, base INTEGER NOT NULL,
+  operations TEXT NOT NULL, result TEXT NOT NULL, diff TEXT NOT NULL, digest TEXT NOT NULL,
+  state TEXT NOT NULL, author TEXT NOT NULL, run_id TEXT, note TEXT NOT NULL, read_set TEXT NOT NULL,
+  created TEXT NOT NULL, applied INTEGER);
+CREATE TABLE IF NOT EXISTS event(seq INTEGER PRIMARY KEY, project TEXT NOT NULL, actor TEXT NOT NULL,
+  kind TEXT NOT NULL, data TEXT NOT NULL, prev TEXT NOT NULL, hash TEXT NOT NULL);
+"""
+
+
+class Refused(ValueError):
+    """A request that must not happen; the message is safe to show."""
+
+
+def _dump(value: Any) -> str:
+    return json.dumps(value, separators=(",", ":"))  # order matters: levels stack in it
+
+
+def _sha(*parts: str) -> str:
+    return hashlib.sha256("\x1f".join(parts).encode()).hexdigest()
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+class Store:
+    def __init__(self, directory: Path) -> None:
+        directory.mkdir(parents=True, exist_ok=True)
+        self.path = directory / "axiom.sqlite"
+        with self._tx() as db:
+            for statement in SCHEMA.split(";"):
+                db.execute(statement)
+
+    @contextmanager
+    def _tx(self) -> Iterator[sqlite3.Connection]:
+        """One write transaction; the web server and the MCP process share the file."""
+        db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
+        db.row_factory = sqlite3.Row
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            yield db
+            db.execute("COMMIT")
+        except BaseException:
+            if db.in_transaction:
+                db.execute("ROLLBACK")
+            raise
+        finally:
+            db.close()
+
+    # ---- reads -----------------------------------------------------------------------------------
+
+    def projects(self) -> list[dict[str, Any]]:
+        with self._tx() as db:
+            return [dict(r) for r in db.execute("SELECT id, name, head FROM project ORDER BY name")]
+
+    def project(self, project_id: str) -> dict[str, Any]:
+        with self._tx() as db:
+            head = self._project(db, project_id)
+            revisions = db.execute(
+                "SELECT number, note, created FROM revision WHERE project=? ORDER BY number DESC",
+                (project_id,),
+            ).fetchall()
+            proposals = db.execute(
+                "SELECT id FROM proposal WHERE project=? ORDER BY rowid DESC LIMIT 20", (project_id,)
+            ).fetchall()
+            return {
+                **dict(head),
+                "model": self._doc(db, project_id, head["head"]),
+                "revisions": [dict(r) for r in revisions],
+                "proposals": [self._proposal(db, r["id"]) for r in proposals],
+            }
+
+    def proposal(self, proposal_id: str) -> dict[str, Any]:
+        with self._tx() as db:
+            return self._proposal(db, proposal_id)
+
+    def export_ifc(self, project_id: str) -> bytes:
+        with self._tx() as db:
+            head = self._project(db, project_id)
+            doc = self._doc(db, project_id, head["head"])
+        return to_ifc(project_id, head["name"], doc).to_bytes()
+
+    # ---- writes ----------------------------------------------------------------------------------
+
+    def create_project(self, name: str) -> str:
+        if not 1 <= len(name.strip()) <= 80:
+            raise Refused("name must have 1 to 80 characters")
+        project_id = uuid.uuid4().hex
+        with self._tx() as db:
+            db.execute("INSERT INTO project VALUES(?,?,0)", (project_id, name.strip()))
+            self._revision(db, project_id, 0, model.empty(), "empty project")
+        return project_id
+
+    def propose(
+        self,
+        project_id: str,
+        base: int,
+        operations: list[dict[str, Any]],
+        author: str,
+        note: str = "",
+        run_id: str | None = None,
+    ) -> dict[str, Any]:
+        with self._tx() as db:
+            head = self._project(db, project_id)
+            if base != head["head"]:
+                raise Refused(f"STALE: base revision {base}, current is {head['head']}; query again")
+            old = self._doc(db, project_id, base)
+        new = model.apply(old, operations)
+        changes = model.diff(old, new)
+        if not any(changes.values()):
+            raise Refused("these operations change nothing")
+        if any(el["type"] == "level" for el in new["elements"].values()):  # IFC needs a storey
+            errors = schema_errors(to_ifc(project_id, head["name"], new))
+            if errors:
+                raise Refused(f"IFC schema check failed: {errors[0][:200]}")
+        ids = {op.get(key) for op in operations for key in ("id", "wall", "level")}
+        read_set = sorted(ids & old["elements"].keys())
+        proposal_id = uuid.uuid4().hex
+        digest = _sha(project_id, str(base), _dump(operations), _dump(new))
+        with self._tx() as db:
+            db.execute(
+                "INSERT INTO proposal VALUES(?,?,?,?,?,?,?,'AWAITING_APPROVAL',?,?,?,?,?,NULL)",
+                (proposal_id, project_id, base, _dump(operations), _dump(new), _dump(changes), digest,
+                 author, run_id, note[:600], _dump(read_set), _now()),
+            )  # fmt: skip
+            self._event(db, project_id, author, "proposed", {"proposal": proposal_id, "digest": digest})
+            return self._proposal(db, proposal_id)
+
+    def approve(self, proposal_id: str, digest: str, user: str) -> dict[str, Any]:
+        """Apply exactly what was reviewed. Repeating an applied approval returns the same receipt."""
+        with self._tx() as db:
+            p = self._proposal(db, proposal_id)
+            if p["digest"] != digest:
+                raise Refused("digest does not match the reviewed proposal")
+            if p["state"] == "APPLIED":
+                return p
+            if p["state"] != "AWAITING_APPROVAL":
+                raise Refused(f"proposal is {p['state']}")
+            actual = _sha(p["project"], str(p["base"]), _dump(p["operations"]), _dump(p["result"]))
+            if actual != digest:
+                raise Refused("the stored proposal was altered after it was made")
+            head = self._project(db, p["project"])["head"]
+            stale = p["base"] != head
+            if stale:
+                db.execute("UPDATE proposal SET state='STALE' WHERE id=?", (proposal_id,))
+            else:
+                row = db.execute("SELECT result FROM proposal WHERE id=?", (proposal_id,)).fetchone()
+                self._advance(db, p["project"], head, json.loads(row["result"]), p["note"] or "change")
+                db.execute(
+                    "UPDATE proposal SET state='APPLIED', applied=? WHERE id=?", (head + 1, proposal_id)
+                )
+                self._event(db, p["project"], user, "applied", {"proposal": proposal_id, "digest": digest})
+        if stale:
+            raise Refused("STALE: the model changed after this was proposed")
+        return self.proposal(proposal_id)
+
+    def reject(self, proposal_id: str, user: str) -> dict[str, Any]:
+        with self._tx() as db:
+            p = self._proposal(db, proposal_id)
+            if p["state"] != "AWAITING_APPROVAL":
+                raise Refused(f"proposal is {p['state']}")
+            db.execute("UPDATE proposal SET state='REJECTED' WHERE id=?", (proposal_id,))
+            self._event(db, p["project"], user, "rejected", {"proposal": proposal_id})
+            return self._proposal(db, proposal_id)
+
+    def undo(self, project_id: str, expected_head: int, user: str) -> int:
+        """A new revision equal to the one before `expected_head`; history is never removed."""
+        with self._tx() as db:
+            head = self._project(db, project_id)["head"]
+            if head != expected_head or head == 0:
+                raise Refused("nothing to undo, or the model changed; reload")
+            previous = self._doc(db, project_id, head - 1)
+            self._advance(db, project_id, head, previous, f"undo of revision {head}")
+            self._event(db, project_id, user, "undone", {"revision": head})
+            return head + 1
+
+    # ---- internals -------------------------------------------------------------------------------
+
+    def _project(self, db: sqlite3.Connection, project_id: str) -> sqlite3.Row:
+        row = db.execute("SELECT id, name, head FROM project WHERE id=?", (project_id,)).fetchone()
+        if row is None:
+            raise Refused("no such project")
+        return row
+
+    def _doc(self, db: sqlite3.Connection, project_id: str, number: int) -> dict[str, Any]:
+        row = db.execute(
+            "SELECT doc FROM revision WHERE project=? AND number=?", (project_id, number)
+        ).fetchone()
+        return json.loads(row["doc"])
+
+    def _proposal(self, db: sqlite3.Connection, proposal_id: str) -> dict[str, Any]:
+        row = db.execute("SELECT * FROM proposal WHERE id=?", (proposal_id,)).fetchone()
+        if row is None:
+            raise Refused("no such proposal")
+        out = dict(row)
+        for key in ("operations", "diff", "read_set"):
+            out[key] = json.loads(out[key])
+        out["result"] = json.loads(out["result"])
+        return out
+
+    def _revision(
+        self, db: sqlite3.Connection, project_id: str, number: int, doc: dict[str, Any], note: str
+    ) -> None:
+        db.execute(
+            "INSERT INTO revision VALUES(?,?,?,?,?)", (project_id, number, _dump(doc), note, _now())
+        )
+
+    def _advance(
+        self, db: sqlite3.Connection, project_id: str, head: int, doc: dict[str, Any], note: str
+    ) -> None:
+        self._revision(db, project_id, head + 1, doc, note)
+        db.execute("UPDATE project SET head=? WHERE id=?", (head + 1, project_id))
+
+    def _event(
+        self, db: sqlite3.Connection, project_id: str, actor: str, kind: str, data: dict[str, Any]
+    ) -> None:
+        last = db.execute("SELECT hash FROM event ORDER BY seq DESC LIMIT 1").fetchone()
+        prev = last["hash"] if last else ""
+        body = _dump(data)
+        db.execute(
+            "INSERT INTO event(project, actor, kind, data, prev, hash) VALUES(?,?,?,?,?,?)",
+            (project_id, actor, kind, body, prev, _sha(prev, project_id, actor, kind, body)),
+        )

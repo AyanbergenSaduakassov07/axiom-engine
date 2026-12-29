@@ -13,3 +13,5 @@
 | Claim | Temporary ownership of a scope so agents do not collide |
 | IFC | Open building model file format |
 | APS | Autodesk Platform Services, Autodesk's cloud APIs |
+| Element document | The typed list of elements that is one revision; IFC is generated from it |
+| Composer | Stage 5 part that joins several agents' operations into one proposal |

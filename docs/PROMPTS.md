@@ -2,6 +2,8 @@
 
 One prompt per session. Paste it after opening this repo. Each assumes `AGENTS.md` is loaded. Layout: `server/`, `web/`, `runner/`, `connectors/revit/`, `evals/`, `tests/`.
 
+Status 2026-12-29: P0, P1, P2, P3 done; P4 partly (plan view, no ThatOpen, no Playwright test); P0.5 deferred. Code lives in `server/app/`, not `server/engine`.
+
 ## P0 Scaffold
 Read ARCHITECTURE.md and REQUIREMENTS.md. Create a uv Python 3.12 project in `server/` (FastAPI, ruff, pytest), a Vite React TS app in `web/`, CI running both, `THIRD_PARTY.md`, `LICENSE` (proprietary notice; ask the owner for wording). No features.
 Done when: clean clone installs, tests and build pass.

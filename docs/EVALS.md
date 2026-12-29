@@ -21,3 +21,6 @@ Pass rate over 3 runs, unintended element changes, unapproved writes (must be 0)
 
 ## Rules
 Every bug from a pilot becomes a task here. Multi-agent stays off unless it beats single-agent on this set. Report failures with output.
+
+## Status
+Unit tests cover the proposal rules and wall moves. One manual run on 2026-12-29: Claude Code (Haiku) built a two-room house from one prompt in about 22 seconds. The 10-task set is not implemented yet (P5). Flat roofs exist (task 6); stairs do not (task 7).

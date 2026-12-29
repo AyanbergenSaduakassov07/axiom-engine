@@ -23,7 +23,7 @@ Our intended edge (not advertised on their pages; verify before claiming): bring
 ## Features
 | ID | Feature | Stage |
 |---|---|---|
-| F1 | Projects with IFC model and revision history | 1 |
+| F1 | Projects with revision history and IFC download (importing existing IFC is not yet supported) | 1 |
 | F2 | MCP tools: inspect, query, create/edit walls, slabs, openings, spaces, levels, properties | 1 |
 | F3 | Proposals with diff, approve, reject, undo, stale detection, receipt | 1 |
 | F4 | Browser 3D view with before/after highlighting; download IFC | 1-2 |

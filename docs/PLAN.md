@@ -2,6 +2,8 @@
 
 Order matters; no dates until stage 1 shows real speed.
 
+Progress 2026-12-29: stage 0 done (CI not yet run: no remote). Stage 0.5 deferred. Stage 1 works locally with a 2D plan view. Stage 2 has before/after and undo; 3D, stairs and the eval set are open.
+
 | Stage | Result | Exit test | Needs |
 |---|---|---|---|
 | 0 | Repo, CI, licence file | `uv run pytest` and web build green on a clean clone | |

@@ -13,7 +13,7 @@
 
 ## Functional rules
 - Every write goes through a proposal. Proposal apply is atomic and idempotent.
-- IFC output is IFC4 and passes schema validation; lengths carry units; elements keep their GlobalId across edits.
+- IFC output is IFC4 and passes schema validation; lengths carry units; elements keep their GlobalId across edits (derived from project and element ID).
 - Upload limits and IFC parsing run outside the API process (a lesson from Axiom BIM).
 
 ## Non-functional (targets, not yet measured)

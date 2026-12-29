@@ -12,3 +12,4 @@
 | Output is mistaken for an engineering-checked design | Label as preliminary; no compliance claims |
 
 **Stop or change course if:** five interviews show no repeated task people would pay for; or eval pass rate stays under 70% after stage 2.
+| Existing IFC files cannot be edited, which pilots may need | Ask in interviews; add import as a read-only underlay first |

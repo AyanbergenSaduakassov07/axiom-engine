@@ -14,3 +14,6 @@
 | Dependency compromise | Lockfiles, pinned vendored commits, scan in CI | CI |
 
 Before release: independent review of the server, runner and add-ins; no open high findings.
+
+## Built in stage 1
+Loopback only; host header allow-list; per-run human token held in memory and required on every API call; MCP server has no approve, reject or undo tool; strict operation schemas; size limits on operations and elements. The MCP server and the web server share the SQLite file, so an agent with its own shell could still edit it (see "Trust" in `ORCHESTRATION.md`).

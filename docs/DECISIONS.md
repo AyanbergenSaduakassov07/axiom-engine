@@ -20,5 +20,11 @@ On 2026-12-29 the owner asked the agent to finalize the stack and open decisions
 | 14 | Parallel workers produce one combined proposal and one approval | Separate proposals on one base make each other stale |
 | 15 | Proposals record author, run, read and write sets from stage 1 | Avoids a rewrite at stage 5 |
 | 16 | The free core is IfcOpenShell, ThatOpen and ezdxf; free Autodesk editions are not a product base | Licence and API limits |
+| 17 | A revision is a typed element document; IFC is generated from it with stable GlobalIds | Exact diffs, simple composing and claims, one source for Revit. Cost: existing IFC files cannot be edited yet |
+| 18 | Engine spike P0.5 is deferred; IfcOpenShell is used now | Operations do not depend on the engine; BIMCraft needs a review of its build scripts first |
+| 19 | First viewer is a 2D plan; 3D (ThatOpen) is next | Smallest view that makes approval meaningful |
+| 20 | No `ifcdiff` or DBOS until needed: the document diff and SQLite transactions cover stage 1 | Less code and fewer dependencies |
+
+Decisions 17-20 were made by the agent while building (2026-12-29); the owner can reverse them.
 
 Supersedes the old spec's Rust core (`reference/spec-v1`).

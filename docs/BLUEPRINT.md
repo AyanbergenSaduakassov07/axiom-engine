@@ -1,6 +1,6 @@
 # Axiom Agents: blueprint (2026-12-29)
 
-One file: product, screen design, plan and orchestration. Status: planning, no features built.
+One file: product, screen design, plan and orchestration. Status: stage 1 works locally (2D plan view). A revision is a typed element document; IFC is generated from it.
 
 ## Product
 A web app: you describe a building change, your own AI agent (Claude Code, Codex, others) prepares typed
