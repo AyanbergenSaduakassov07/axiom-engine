@@ -1,13 +1,16 @@
-"""The chat on screen, kept in its own SQLite file so it survives a restart. No keys or tokens."""
+"""The chat, swarm plan and totals, kept in their own SQLite file. No keys or tokens."""
 
+import json
 import logging
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 log = logging.getLogger(__name__)
 SCHEMA = "CREATE TABLE IF NOT EXISTS line(seq INTEGER PRIMARY KEY, kind TEXT NOT NULL, text TEXT NOT NULL)"
+STATE = "CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY, value TEXT NOT NULL)"
 
 
 @contextmanager
@@ -16,6 +19,7 @@ def _tx(path: Path) -> Iterator[sqlite3.Connection]:
     try:
         with db:
             db.execute(SCHEMA)
+            db.execute(STATE)
             yield db
     finally:
         db.close()
@@ -42,3 +46,24 @@ def save(path: Path, lines: list[dict[str, str]]) -> None:
             )
     except sqlite3.Error:
         log.exception("could not save the chat history")
+
+
+def load_state(path: Path) -> dict[str, Any]:
+    try:
+        with _tx(path) as db:
+            row = db.execute("SELECT value FROM state WHERE id = 1").fetchone()
+        return json.loads(row[0]) if row else {}
+    except (sqlite3.Error, json.JSONDecodeError):
+        log.exception("could not read the swarm plan and totals")
+        return {}
+
+
+def save_state(path: Path, state: dict[str, Any]) -> None:
+    try:
+        with _tx(path) as db:
+            db.execute(
+                "INSERT OR REPLACE INTO state(id, value) VALUES(1, ?)",
+                (json.dumps(state),),
+            )
+    except sqlite3.Error:
+        log.exception("could not save the swarm plan and totals")

@@ -1,7 +1,7 @@
 """Run one of the user's AI agents inside the app, limited to Axiom's tools.
 
 The unmodified `claude` and `codex` programs use the user's own sign-in; Axiom never reads it.
-One run at a time. The chat is kept in data_dir; plan and API key in memory only.
+One run at a time. Chat, plan and totals are kept in data_dir; the API key in memory only.
 """
 
 import json
@@ -80,23 +80,25 @@ class AgentRun:
         self.data = data
         self.history = data / "chat.sqlite"
         self.lines = history.load(self.history)
-        # the agent's own session did not survive, so the first message must not wipe the chat
-        self.restored = bool(self.lines)
-        self.spent = {"tasks": 0, "tokens": 0}  # by the current plan and its tasks
+        saved = history.load_state(self.history)
+        # by the current plan and its tasks
+        self.spent = saved.get("spent", {"tasks": 0, "tokens": 0})
+        self.caps = saved.get("caps", {"tasks": 0, "tokens": 0})  # last asked; 0: none
         self.secret = ""  # the API key in use, to keep it out of the chat
         self.reader: threading.Thread | None = None
         self._lines_lock = threading.RLock()
-        self.plan: list[dict[str, str]] = []
-        self.plan_project = ""
+        self.plan: list[dict[str, Any]] = saved.get("plan", [])
+        self.plan_project: str = saved.get("plan_project", "")
         self.info: dict[str, Any] = {}  # the current or last run
-        self.usage: dict[
-            str, dict[str, float]
-        ] = {}  # per provider, since the app started
+        self.usage: dict[str, dict[str, float]] = saved.get("usage", {})  # per provider
         self.process: subprocess.Popen[str] | None = None
         self._lock = threading.Lock()
         # one working folder, so a follow-up can resume the same conversation
         self.cwd = tempfile.mkdtemp(prefix="axiom-agent-")
         self.session: tuple[str, str] | None = None  # (project id, claude session id)
+        self._requeue_unfinished()
+        # the agent's own session did not survive, so the first message must not wipe the chat
+        self.restored = bool(self.lines)
 
     @property
     def running(self) -> bool:
@@ -110,6 +112,7 @@ class AgentRun:
             "plan": self.plan,
             "plan_project": self.plan_project,
             "spent": self.spent,
+            "caps": self.caps,
             "usage": self.usage,
             "info": self.info,
         }
@@ -121,6 +124,7 @@ class AgentRun:
             self.plan, self.session, self.restored = [], None, False
             self.spent = {"tasks": 0, "tokens": 0}
             self._set_lines([])
+            self._save()
 
     def start(self, project_id: str, prompt: str, using: Connection) -> None:
         self._launch(project_id, prompt, using, f"Propose this change:\n{prompt}")
@@ -150,6 +154,8 @@ class AgentRun:
                 raise ValueError("a plan has at most 10 tasks")
             queued = [{**t.model_dump(), "status": "queued"} for t in edited]
             self.plan = [*launched, *queued]
+            self.secret = using.api_key or self.secret  # to keep it off the disk
+            self._save()
 
     def run_task(
         self, project_id: str, index: int, using: Connection,
@@ -158,6 +164,8 @@ class AgentRun:
         """Start one planned task, unless a spending cap (0 means none) is reached."""
         if project_id != self.plan_project or not 0 <= index < len(self.plan):
             raise ValueError("there is no such task for this project")
+        self.caps = {"tasks": max_tasks, "tokens": max_tokens}
+        self._save()
         task = self.plan[index]
         started, tokens = self.spent["tasks"], self.spent["tokens"]
         if max_tasks and started >= max_tasks:
@@ -179,15 +187,11 @@ class AgentRun:
             using = using.model_copy(update=update)
         label = f"Task {index + 1} ({using.provider} {using.model}): {task['title']}"
         order = f"You are the {task['discipline']} engineer. Propose this change:\n{task['prompt']}"
-        self._launch(project_id, label, using, order, fresh=True, swarm=True)
-        self.plan = [
-            {**t, "status": "launched"} if i == index else t
-            for i, t in enumerate(self.plan)
-        ]
+        self._launch(project_id, label, using, order, fresh=True, index=index)
 
     def _launch(
         self, project_id: str, shown: str, using: Connection, order: str,
-        planning: bool = False, fresh: bool = False, swarm: bool = False,
+        planning: bool = False, fresh: bool = False, index: int | None = None,
     ) -> None:  # fmt: skip
         providers.validate(using.provider, using.model, using.base_url, using.effort)
         with self._lock:
@@ -201,6 +205,7 @@ class AgentRun:
             self.secret = using.api_key
             if planning:
                 self.spent = {"tasks": 0, "tokens": 0}
+                self._save()
             self._set_lines([*keep, {"kind": "you", "text": self._clean(shown)}])
             known = {m["id"]: m["context"] for m in providers.catalog()[using.provider]}
             self.info = {
@@ -233,23 +238,33 @@ class AgentRun:
                 text=True,
             )
             self.process = process
-            if swarm:  # before the reader starts, which also writes self.spent
+            task = None
+            if index is not None:  # before the reader starts, which also writes these
                 self.spent = {**self.spent, "tasks": self.spent["tasks"] + 1}
+                # "unfinished" goes when the agent ends well; a restart before that requeues
+                task = {**self.plan[index], "status": "launched", "unfinished": True}
+                task.pop("interrupted", None)
+                self.plan = [*self.plan[:index], task, *self.plan[index + 1 :]]
+                self._save()
         process.stdin.write(f"Project id: {project_id}. {order}")
         process.stdin.close()
-        args = (process, project_id, planning, using.provider, planning or swarm)
+        counted = planning or task is not None
+        args = (process, project_id, planning, using.provider, counted, task)
         self.reader = threading.Thread(target=self._read, args=args, daemon=True)
         self.reader.start()
 
     def retry(self) -> None:
         """Queue the last launched task again: its proposal was rejected or never made."""
         launched = [i for i, t in enumerate(self.plan) if t["status"] == "launched"]
-        if launched and not self.running:
+        # after a restart the lost task is queued already; an earlier one must stay done
+        interrupted = any(t.get("interrupted") for t in self.plan)
+        if launched and not interrupted and not self.running:
             last = launched[-1]
             self.plan = [
                 {**t, "status": "queued"} if i == last else t
                 for i, t in enumerate(self.plan)
             ]
+            self._save()
 
     def cancel(self) -> None:
         if self.running:
@@ -263,9 +278,31 @@ class AgentRun:
 
     def _clean(self, text: str) -> str:
         # shortcut: only the key in use is masked; it is not known after a restart
+        return self._mask(text)[:2000]
+
+    def _mask(self, text: str) -> str:
         if len(self.secret) >= 8:
             text = text.replace(self.secret, "[API key]")
-        return text[:2000]
+        return text
+
+    def _save(self) -> None:
+        with self._lines_lock:
+            plan = [
+                {k: self._mask(v) if isinstance(v, str) else v for k, v in t.items()}
+                for t in self.plan
+            ]
+            state = {"plan": plan, "plan_project": self.plan_project}
+            state |= {"spent": self.spent, "caps": self.caps, "usage": self.usage}
+            history.save_state(self.history, state)
+
+    def _requeue_unfinished(self) -> None:
+        """A task still running (or failed) when the app stopped is retryable, never done."""
+        for i, task in enumerate(self.plan):
+            if task.pop("unfinished", False) and task["status"] == "launched":
+                self.plan[i] = {**task, "status": "queued", "interrupted": True}
+                note = "was interrupted when the app stopped. It is queued again."
+                self._add("error", f"Task {i + 1} {note}")
+        self._save()
 
     def _set_lines(self, lines: list[dict[str, str]]) -> None:
         with self._lines_lock:
@@ -277,6 +314,7 @@ class AgentRun:
             old = self.usage.get(provider, {})
             total = {k: old.get(k, 0) + v for k, v in used.items()}
             self.usage = {**self.usage, provider: total}
+            self._save()
 
     def _read(
         self,
@@ -285,6 +323,7 @@ class AgentRun:
         planning: bool,
         provider: str,
         swarm: bool,
+        task: dict[str, Any] | None,
     ) -> None:
         reply = ""
         for raw in process.stdout:
@@ -294,6 +333,7 @@ class AgentRun:
             if swarm and used:
                 tokens = self.spent["tokens"] + used["input"] + used["output"]
                 self.spent = {**self.spent, "tokens": tokens}
+                self._save()
             if process is not self.process:
                 return
             self.info = {**self.info, **providers.info_of(raw)}
@@ -305,9 +345,16 @@ class AgentRun:
         if process.wait() != 0:
             self._add("error", f"The agent stopped with code {process.returncode}.")
         elif planning:
-            self.plan, self.plan_project = plan_of(reply), project_id
+            self.plan, self.plan_project = plan_of(self._mask(reply)), project_id
+            self._save()
             if not self.plan:
                 self._add("error", "The agent did not return a usable plan. Try again.")
+        elif task:
+            self.plan = [
+                {k: v for k, v in t.items() if k != "unfinished"} if t is task else t
+                for t in self.plan
+            ]
+            self._save()
 
 
 def plan_of(reply: str) -> list[dict[str, str]]:
