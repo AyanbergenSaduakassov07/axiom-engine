@@ -28,6 +28,7 @@ On 2026-12-29 the owner asked the agent to finalize the stack and open decisions
 | 22 | UI: Axiom BIM theme, Revit/AutoCAD/Blender conventions, own three.js view | Owner asked for a familiar modelling platform |
 | 23 | Keep our own core; Bonsai and FreeCAD open our IFC; no GPL code in this repo | Research 2026-12-29; proposed, owner can reverse |
 | 24 | Norms come from versioned project packs with cited clauses and code checks, reusing Axiom BIM | A model's memory is not evidence |
+| 25 | Norm checks call the sibling Axiom BIM checkout in a subprocess instead of copying its rules | One source of norms; missing checker reports unavailable, never a pass |
 
 Decisions 17-20 were made by the agent while building (2026-12-29); the owner can reverse them.
 

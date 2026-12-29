@@ -25,7 +25,7 @@ def test_agent_proposes_and_only_the_token_holder_approves(tmp_path):
             return tools, made.data
 
     tools, made = asyncio.run(agent())
-    assert tools == {"list_projects", "model_query", "propose_change", "proposal_status"}
+    assert tools == {"list_projects", "model_query", "propose_change", "proposal_status", "check_proposal"}
 
     http = TestClient(create_app(store, "secret"))
     url = f"/api/proposals/{made['proposal_id']}/approve"

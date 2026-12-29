@@ -76,3 +76,4 @@ code { display: block; font: 11px var(--mono); word-break: break-all; margin-top
 .window.added line, .window.changed line { stroke: #2f86b8; }
 .door line, .window line { stroke-width: 0.26; }
 @media (max-width: 900px) { .app { display: flex; flex-direction: column; height: auto; } main { height: 60vh; } }
+.checks { margin: 8px 0; }

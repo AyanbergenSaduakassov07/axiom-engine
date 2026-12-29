@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from app.checks import check
 from app.config import data_dir
 from app.runner import AgentRun
 from app.store import Refused, Store
@@ -73,6 +74,13 @@ def create_app(store: Store, token: str) -> FastAPI:
     @api.post("/projects/{project_id}/undo")
     def undo(project_id: str, body: Undo, user: Human) -> dict:
         return {"head": store.undo(project_id, body.head, user)}
+
+    @api.get("/proposals/{proposal_id}/checks")
+    def checks(proposal_id: str, use: str) -> dict:
+        try:
+            return check(store.proposal_ifc(proposal_id), use)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     @api.post("/proposals/{proposal_id}/approve")
     def approve(proposal_id: str, body: Approval, user: Human) -> dict:

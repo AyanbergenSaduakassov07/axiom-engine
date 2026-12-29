@@ -16,7 +16,7 @@ Works on one machine: type a request in the app (your own Claude Code) or in you
 | Stage | Result | Exit test | Needs |
 |---|---|---|---|
 | 2b | Eval set, stairs, columns, plan dimensions | 10 tasks pass | |
-| 4 (norms) | Norm pack, `norm_search`, Axiom BIM checks on each proposal | A proposal shows pass, fail or UNKNOWN with the clause | Licence answer, a verifying engineer |
+| 4 (norms) | Axiom BIM checks on proposals (built); add the IFC data the rules need, norm pack, `norm_search` | A proposal shows pass, fail or UNKNOWN with the clause | Licence answer, a verifying engineer |
 | 5 (team) | Server, login, roles, review queue | Two people, competing changes: one wins | Hosting |
 | 6 (swarm) | Composer, claims, parallel and reviewer agents, Codex | Beats one agent on the eval set, or stays off | |
 | 7 (import) | IFC underlay, DXF export, PDF/DXF to model | A real plan becomes walls after review | Sample files |

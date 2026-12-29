@@ -257,6 +257,63 @@ export default function App() {
   )
 }
 
+type CheckResult = {
+  status: string
+  reason?: string
+  note: string
+  rules?: number
+  counts?: Record<string, number>
+  total_findings?: number
+  findings?: { rule: string; status: string; element: string | null; message: string }[]
+}
+
+function Checks({ proposalId }: { proposalId: string }) {
+  const [use, setUse] = useState('residential')
+  const [state, setState] = useState<{ id: string; busy?: boolean; result?: CheckResult; error?: string }>({ id: proposalId })
+  const current = state.id === proposalId ? state : { id: proposalId }
+  const start = () => {
+    setState({ id: proposalId, busy: true })
+    get<CheckResult>(`/proposals/${proposalId}/checks?use=${use}`)
+      .then((result) => setState({ id: proposalId, result }))
+      .catch((e: Error) => setState({ id: proposalId, error: e.message }))
+  }
+  const result = current.result
+  return (
+    <div className="checks">
+      <label>
+        Building use{' '}
+        <select value={use} onChange={(e) => setUse(e.target.value)}>
+          {['residential', 'school', 'preschool', 'healthcare', 'public', 'administrative', 'multifunctional'].map((u) => (
+            <option key={u}>{u}</option>
+          ))}
+        </select>
+      </label>{' '}
+      <button type="button" disabled={current.busy} onClick={start}>
+        {current.busy ? 'Checking…' : 'Check Kazakh norms'}
+      </button>
+      {!result && <p className="muted">Norms not checked.</p>}
+      {current.error && <p role="alert">{current.error}</p>}
+      {result && (
+        <>
+          <p>
+            {result.status === 'done'
+              ? `${result.rules} rules: ${result.total_findings} problems, ${result.counts?.pass ?? 0} passed, ${result.counts?.insufficient_data ?? 0} need data, ${result.counts?.not_evaluated ?? 0} not evaluated.`
+              : `Not checked: ${result.reason}`}
+          </p>
+          <ul>
+            {result.findings?.map((f, i) => (
+              <li key={i}>
+                <strong>{f.status}</strong> {f.element} {f.rule.replace('KZ-NORM-', '')}: {f.message}
+              </li>
+            ))}
+          </ul>
+          <p className="muted">{result.note}</p>
+        </>
+      )}
+    </div>
+  )
+}
+
 const describe = (el: Element) =>
   Object.entries(el)
     .filter(([key]) => key !== 'type')
@@ -297,7 +354,7 @@ function Card({ proposal, before, head, run }: { proposal: Proposal; before: Mod
           </details>
         ) : null,
       )}
-      <p className="muted">No engineering checks run.</p>
+      <Checks proposalId={proposal.id} />
       {stale && <p>Out of date: the model changed.</p>}
       <button className="primary" disabled={stale} onClick={() => run(() => request(`/proposals/${proposal.id}/approve`, { digest: proposal.digest }))}>
         Approve

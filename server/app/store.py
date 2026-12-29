@@ -93,6 +93,12 @@ class Store:
         with self._tx() as db:
             return self._proposal(db, proposal_id)
 
+    def proposal_ifc(self, proposal_id: str) -> bytes:
+        p = self.proposal(proposal_id)
+        with self._tx() as db:
+            name = self._project(db, p["project"])["name"]
+        return to_ifc(p["project"], name, p["result"]).to_bytes()
+
     def export_ifc(self, project_id: str) -> bytes:
         with self._tx() as db:
             head = self._project(db, project_id)

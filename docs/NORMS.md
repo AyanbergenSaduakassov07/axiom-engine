@@ -10,7 +10,7 @@ No model "knows" all norms reliably. So the knowledge lives in the project, is v
 | 1. Working rules | How an engineer behaves: state assumptions, no compliance claims, no values from memory | Built: short form in the MCP instructions |
 | 2. Project norm pack | The documents that apply: designation, edition, amendments, jurisdiction, verification status | Data exists in Axiom BIM (`standards/kz/norm-register.yaml`) |
 | 3. Clause lookup | `norm_search` returns the clause text and citation, only from the project's pack | Not built |
-| 4. Checks | Code and IDS rules run on the proposal; each result names its clause | Rules exist in Axiom BIM (`src/axiom/rules/kz_norms`); not connected |
+| 4. Checks | Code rules run on the proposal; each result names its clause | Built: Axiom BIM runs 224 draft Kazakh rules on a proposal (button on the card, `check_proposal` for agents). Small models get mostly "not applicable" or "not evaluated" |
 | 5. Human verification | A named engineer confirms a rule against the official text before it counts as verified | Not started |
 
 Results are `pass`, `fail`, `needs input` or `UNKNOWN`. A rule from an unverified document is labelled unverified in the approval card. Anything without a rule is `UNKNOWN`.

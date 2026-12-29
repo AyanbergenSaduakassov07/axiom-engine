@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 SERVER = Path(__file__).resolve().parents[1]
-TOOLS = ("list_projects", "model_query", "propose_change", "proposal_status")
+TOOLS = ("list_projects", "model_query", "propose_change", "proposal_status", "check_proposal")
 # curated, so the agent process does not inherit unrelated secrets
 ENV = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TERM", "TMPDIR")
 MAX_LINES = 400
