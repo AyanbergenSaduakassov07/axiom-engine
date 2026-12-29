@@ -70,7 +70,10 @@ class Store:
 
     def projects(self) -> list[dict[str, Any]]:
         with self._tx() as db:
-            return [dict(r) for r in db.execute("SELECT id, name, head FROM project ORDER BY name")]
+            return [
+                dict(r)
+                for r in db.execute("SELECT id, name, head FROM project ORDER BY name")
+            ]
 
     def project(self, project_id: str) -> dict[str, Any]:
         with self._tx() as db:
@@ -80,7 +83,8 @@ class Store:
                 (project_id,),
             ).fetchall()
             proposals = db.execute(
-                "SELECT id FROM proposal WHERE project=? ORDER BY rowid DESC LIMIT 20", (project_id,)
+                "SELECT id FROM proposal WHERE project=? ORDER BY rowid DESC LIMIT 20",
+                (project_id,),
             ).fetchall()
             return {
                 **dict(head),
@@ -128,13 +132,17 @@ class Store:
         with self._tx() as db:
             head = self._project(db, project_id)
             if base != head["head"]:
-                raise Refused(f"STALE: base revision {base}, current is {head['head']}; query again")
+                raise Refused(
+                    f"STALE: base revision {base}, current is {head['head']}; query again"
+                )
             old = self._doc(db, project_id, base)
         new = model.apply(old, operations)
         changes = model.diff(old, new)
         if not any(changes.values()):
             raise Refused("these operations change nothing")
-        if any(el["type"] == "level" for el in new["elements"].values()):  # IFC needs a storey
+        if any(
+            el["type"] == "level" for el in new["elements"].values()
+        ):  # IFC needs a storey
             errors = schema_errors(to_ifc(project_id, head["name"], new))
             if errors:
                 raise Refused(f"IFC schema check failed: {errors[0][:200]}")
@@ -148,7 +156,13 @@ class Store:
                 (proposal_id, project_id, base, _dump(operations), _dump(new), _dump(changes), digest,
                  author, run_id, note[:600], _dump(read_set), _now()),
             )  # fmt: skip
-            self._event(db, project_id, author, "proposed", {"proposal": proposal_id, "digest": digest})
+            self._event(
+                db,
+                project_id,
+                author,
+                "proposed",
+                {"proposal": proposal_id, "digest": digest},
+            )
             return self._proposal(db, proposal_id)
 
     def approve(self, proposal_id: str, digest: str, user: str) -> dict[str, Any]:
@@ -161,20 +175,39 @@ class Store:
                 return p
             if p["state"] != "AWAITING_APPROVAL":
                 raise Refused(f"proposal is {p['state']}")
-            actual = _sha(p["project"], str(p["base"]), _dump(p["operations"]), _dump(p["result"]))
+            actual = _sha(
+                p["project"], str(p["base"]), _dump(p["operations"]), _dump(p["result"])
+            )
             if actual != digest:
                 raise Refused("the stored proposal was altered after it was made")
             head = self._project(db, p["project"])["head"]
             stale = p["base"] != head
             if stale:
-                db.execute("UPDATE proposal SET state='STALE' WHERE id=?", (proposal_id,))
-            else:
-                row = db.execute("SELECT result FROM proposal WHERE id=?", (proposal_id,)).fetchone()
-                self._advance(db, p["project"], head, json.loads(row["result"]), p["note"] or "change")
                 db.execute(
-                    "UPDATE proposal SET state='APPLIED', applied=? WHERE id=?", (head + 1, proposal_id)
+                    "UPDATE proposal SET state='STALE' WHERE id=?", (proposal_id,)
                 )
-                self._event(db, p["project"], user, "applied", {"proposal": proposal_id, "digest": digest})
+            else:
+                row = db.execute(
+                    "SELECT result FROM proposal WHERE id=?", (proposal_id,)
+                ).fetchone()
+                self._advance(
+                    db,
+                    p["project"],
+                    head,
+                    json.loads(row["result"]),
+                    p["note"] or "change",
+                )
+                db.execute(
+                    "UPDATE proposal SET state='APPLIED', applied=? WHERE id=?",
+                    (head + 1, proposal_id),
+                )
+                self._event(
+                    db,
+                    p["project"],
+                    user,
+                    "applied",
+                    {"proposal": proposal_id, "digest": digest},
+                )
         if stale:
             raise Refused("STALE: the model changed after this was proposed")
         return self.proposal(proposal_id)
@@ -184,7 +217,9 @@ class Store:
             p = self._proposal(db, proposal_id)
             if p["state"] != "AWAITING_APPROVAL":
                 raise Refused(f"proposal is {p['state']}")
-            db.execute("UPDATE proposal SET state='REJECTED' WHERE id=?", (proposal_id,))
+            db.execute(
+                "UPDATE proposal SET state='REJECTED' WHERE id=?", (proposal_id,)
+            )
             self._event(db, p["project"], user, "rejected", {"proposal": proposal_id})
             return self._proposal(db, proposal_id)
 
@@ -202,14 +237,19 @@ class Store:
     # ---- internals -------------------------------------------------------------------------------
 
     def _project(self, db: sqlite3.Connection, project_id: str) -> sqlite3.Row:
-        row = db.execute("SELECT id, name, head FROM project WHERE id=?", (project_id,)).fetchone()
+        row = db.execute(
+            "SELECT id, name, head FROM project WHERE id=?", (project_id,)
+        ).fetchone()
         if row is None:
             raise Refused("no such project")
         return row
 
-    def _doc(self, db: sqlite3.Connection, project_id: str, number: int) -> dict[str, Any]:
+    def _doc(
+        self, db: sqlite3.Connection, project_id: str, number: int
+    ) -> dict[str, Any]:
         row = db.execute(
-            "SELECT doc FROM revision WHERE project=? AND number=?", (project_id, number)
+            "SELECT doc FROM revision WHERE project=? AND number=?",
+            (project_id, number),
         ).fetchone()
         return json.loads(row["doc"])
 
@@ -224,25 +264,48 @@ class Store:
         return out
 
     def _revision(
-        self, db: sqlite3.Connection, project_id: str, number: int, doc: dict[str, Any], note: str
+        self,
+        db: sqlite3.Connection,
+        project_id: str,
+        number: int,
+        doc: dict[str, Any],
+        note: str,
     ) -> None:
         db.execute(
-            "INSERT INTO revision VALUES(?,?,?,?,?)", (project_id, number, _dump(doc), note, _now())
+            "INSERT INTO revision VALUES(?,?,?,?,?)",
+            (project_id, number, _dump(doc), note, _now()),
         )
 
     def _advance(
-        self, db: sqlite3.Connection, project_id: str, head: int, doc: dict[str, Any], note: str
+        self,
+        db: sqlite3.Connection,
+        project_id: str,
+        head: int,
+        doc: dict[str, Any],
+        note: str,
     ) -> None:
         self._revision(db, project_id, head + 1, doc, note)
         db.execute("UPDATE project SET head=? WHERE id=?", (head + 1, project_id))
 
     def _event(
-        self, db: sqlite3.Connection, project_id: str, actor: str, kind: str, data: dict[str, Any]
+        self,
+        db: sqlite3.Connection,
+        project_id: str,
+        actor: str,
+        kind: str,
+        data: dict[str, Any],
     ) -> None:
         last = db.execute("SELECT hash FROM event ORDER BY seq DESC LIMIT 1").fetchone()
         prev = last["hash"] if last else ""
         body = _dump(data)
         db.execute(
             "INSERT INTO event(project, actor, kind, data, prev, hash) VALUES(?,?,?,?,?,?)",
-            (project_id, actor, kind, body, prev, _sha(prev, project_id, actor, kind, body)),
+            (
+                project_id,
+                actor,
+                kind,
+                body,
+                prev,
+                _sha(prev, project_id, actor, kind, body),
+            ),
         )

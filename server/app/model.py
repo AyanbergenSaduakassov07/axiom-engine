@@ -150,13 +150,17 @@ def _move_wall(elements: dict[str, Any], wall_id: str, dx: float, dy: float) -> 
             el["points"] = [shift(p) for p in el["points"]]
 
 
-def _keep_openings(elements: dict[str, Any], wall_id: str, old_start: list[float], wall: dict) -> None:
+def _keep_openings(
+    elements: dict[str, Any], wall_id: str, old_start: list[float], wall: dict
+) -> None:
     length = math.dist(wall["start"], wall["end"])
     if length < TOL:
         return  # _check refuses the collapsed wall
     ux = (wall["end"][0] - wall["start"][0]) / length
     uy = (wall["end"][1] - wall["start"][1]) / length
-    moved = (wall["start"][0] - old_start[0]) * ux + (wall["start"][1] - old_start[1]) * uy
+    moved = (wall["start"][0] - old_start[0]) * ux + (
+        wall["start"][1] - old_start[1]
+    ) * uy
     for el in elements.values():
         if el.get("wall") == wall_id:
             el["offset"] = round(el["offset"] - moved, 4)
@@ -211,12 +215,18 @@ def _check(elements: dict[str, Any]) -> None:
         if el["type"] in ("door", "window"):
             wall = elements.get(el["wall"])
             if wall is None or wall["type"] != "wall":
-                raise OperationError(f"'{eid}': host wall '{el['wall']}' does not exist")
+                raise OperationError(
+                    f"'{eid}': host wall '{el['wall']}' does not exist"
+                )
             end = el["offset"] + el["width"]
             if el["offset"] < -TOL:
-                raise OperationError(f"'{eid}': would fall off the start of wall '{el['wall']}'")
+                raise OperationError(
+                    f"'{eid}': would fall off the start of wall '{el['wall']}'"
+                )
             if end > math.dist(wall["start"], wall["end"]) + TOL:
-                raise OperationError(f"'{eid}': does not fit in wall '{el['wall']}' (ends at {end:g} m)")
+                raise OperationError(
+                    f"'{eid}': does not fit in wall '{el['wall']}' (ends at {end:g} m)"
+                )
             limit = wall.get("height", elements[wall["level"]]["height"])
             if el["height"] + el.get("sill", 0) > limit + TOL:
                 raise OperationError(f"'{eid}': taller than wall '{el['wall']}'")

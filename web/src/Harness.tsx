@@ -1,16 +1,19 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { get, request } from './api'
+import Icon from './Icon'
 
-type State = { running: boolean; available: boolean; lines: { kind: string; text: string }[] }
+type Line = { kind: string; text: string }
+type State = { running: boolean; available: boolean; lines: Line[] }
 
-const PREFIX: Record<string, string> = { you: '>', agent: ' ', tool: '$', error: '!', done: '=' }
+const EXAMPLES = ['Build a two-room house with one door and two windows', 'Move the east wall 0.5 m out', 'Add a flat roof over the whole house']
 
-/** The agent console: your own Claude Code, limited to Axiom's tools. */
-export default function Harness({ projectId, command }: { projectId: string; command: string }) {
+/** Chat with your own Claude Code, limited to Axiom's tools. The proposal card sits in the conversation. */
+export default function Harness({ projectId, command, selection, children }: { projectId: string; command: string; selection: string; children?: ReactNode }) {
   const [state, setState] = useState<State>({ running: false, available: true, lines: [] })
   const [prompt, setPrompt] = useState('')
+  const [model, setModel] = useState(() => localStorage.getItem('axiom-model') ?? 'sonnet')
   const [error, setError] = useState('')
-  const log = useRef<HTMLOListElement>(null)
+  const log = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const poll = () => get<State>('/agent').then(setState).catch((e: Error) => setError(e.message))
@@ -19,9 +22,10 @@ export default function Harness({ projectId, command }: { projectId: string; com
     return () => clearInterval(timer)
   }, [])
 
+  const hasCard = Boolean(children)
   useEffect(() => {
     log.current?.scrollTo(0, log.current.scrollHeight)
-  }, [state.lines.length])
+  }, [state.lines.length, hasCard])
 
   const send = async (path: string, body: unknown) => {
     try {
@@ -34,32 +38,50 @@ export default function Harness({ projectId, command }: { projectId: string; com
     }
   }
 
-  const submit = async () => {
-    if (!prompt.trim() || !projectId || state.running) return
-    if (await send('/agent', { project_id: projectId, prompt })) setPrompt('')
+  const submit = async (text = prompt) => {
+    if (!text.trim() || !projectId || state.running) return
+    const context = selection ? `\n(Selected element: ${selection})` : ''
+    if (await send('/agent', { project_id: projectId, prompt: text + context, model })) setPrompt('')
   }
 
   return (
-    <section className="harness" aria-label="Agent">
-      <header className="panel-title">
-        Agent: Claude Code <span className={state.running ? 'status busy' : 'status'}>{state.running ? 'working' : 'idle'}</span>
+    <section className="chat" aria-label="Agent chat">
+      <header>
+        <strong>Claude Code</strong>
+        <span className="muted">your plan · proposes only</span>
+        <button title="New chat" aria-label="New chat" disabled={state.running} onClick={() => send('/agent/reset', {})}>
+          <Icon name="plus" size={16} />
+        </button>
       </header>
-      <ol ref={log} className="log" aria-live="polite">
-        {state.lines.length === 0 && <li className="muted">Type a change below. It runs on your own Claude plan and can only propose.</li>}
+      <div ref={log} className="thread" aria-live="polite">
+        {state.lines.length === 0 && (
+          <div className="welcome">
+            <p>Describe a change. You review it in the model before anything is applied.</p>
+            {EXAMPLES.map((text) => (
+              <button key={text} onClick={() => submit(text)} disabled={!projectId || !state.available}>
+                {text}
+              </button>
+            ))}
+          </div>
+        )}
         {state.lines.map((line, i) => (
-          <li key={i} className={line.kind}>
-            <span aria-hidden="true">{PREFIX[line.kind]}</span> {line.text}
-          </li>
+          <div key={i} className={`msg ${line.kind}`}>
+            {line.text}
+          </div>
         ))}
-      </ol>
+        {state.running && <div className="msg working">Working</div>}
+        {children}
+      </div>
       {!state.available && <p role="alert">Claude Code is not installed on this computer.</p>}
       {error && <p role="alert">{error}</p>}
       <form
+        className="composer"
         onSubmit={(e) => {
           e.preventDefault()
           submit()
         }}
       >
+        {selection && <span className="chip">{selection}</span>}
         <textarea
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
@@ -69,21 +91,37 @@ export default function Harness({ projectId, command }: { projectId: string; com
               submit()
             }
           }}
-          placeholder="Move the east wall 0.5 m out"
+          placeholder="Ask for a change to the model"
           aria-label="Change request"
-          rows={2}
-          maxLength={4000}
+          rows={3}
+          maxLength={3900}
         />
-        {state.running ? (
-          <button type="button" onClick={() => send('/agent/cancel', {})}>
-            Stop
-          </button>
-        ) : (
-          <button disabled={!projectId || !state.available}>Run</button>
-        )}
+        <div className="composer-bar">
+          <select
+            aria-label="Model"
+            value={model}
+            onChange={(e) => {
+              setModel(e.target.value)
+              localStorage.setItem('axiom-model', e.target.value)
+            }}
+          >
+            <option value="sonnet">Sonnet</option>
+            <option value="opus">Opus</option>
+            <option value="haiku">Haiku</option>
+          </select>
+          {state.running ? (
+            <button type="button" className="send" aria-label="Stop" onClick={() => send('/agent/cancel', {})}>
+              <Icon name="stop" size={16} />
+            </button>
+          ) : (
+            <button className="send" aria-label="Send" disabled={!projectId || !state.available || !prompt.trim()}>
+              <Icon name="send" size={16} />
+            </button>
+          )}
+        </div>
       </form>
-      <details>
-        <summary>Use your own terminal instead</summary>
+      <details className="terminal">
+        <summary>Use your own terminal</summary>
         <code>{command}</code>
       </details>
     </section>

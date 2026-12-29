@@ -1,80 +1,227 @@
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import type { Diff, Element, Model, Point } from './api'
 
+export type Tool = 'select' | 'wall' | 'door' | 'window'
 type Mark = 'added' | 'changed' | 'removed' | undefined
 
+type Props = {
+  model: Model
+  before?: Model
+  diff?: Diff
+  level: string
+  tool: Tool
+  fit: number
+  hidden: Set<string>
+  selected: string
+  onSelect: (id: string) => void
+  onDraw: (operation: Record<string, unknown>) => void
+  onCursor: (text: string) => void
+}
+
+const ORDER = ['slab', 'roof', 'space', 'wall', 'door', 'window']
+const newId = (kind: string) => `${kind}_${crypto.randomUUID().slice(0, 6)}`
+const round = (v: number) => Math.round(v * 10) / 10
+
 function opening(el: Element, wall: Element): [Point, Point] {
-  const [ax, ay] = wall.start!
-  const [bx, by] = wall.end!
+  const [[ax, ay], [bx, by]] = [wall.start!, wall.end!]
   const length = Math.hypot(bx - ax, by - ay)
   const at = (d: number): Point => [ax + ((bx - ax) * d) / length, ay + ((by - ay) * d) / length]
   return [at(el.offset!), at(el.offset! + el.width!)]
 }
 
-function Shape({ id, el, model, mark }: { id: string; el: Element; model: Model; mark: Mark }) {
-  const cls = `el ${el.type} ${mark ?? ''}`
-  const title = <title>{`${mark ? `${mark}: ` : ''}${el.type} ${el.name ?? id}`}</title>
-  if (el.points) {
-    const cx = el.points.reduce((s, p) => s + p[0], 0) / el.points.length
-    const cy = el.points.reduce((s, p) => s + p[1], 0) / el.points.length
+/** Nearest wall to a point, with the distance along it. */
+function hitWall(model: Model, level: string, [x, y]: Point) {
+  let best: { id: string; along: number; length: number; gap: number } | undefined
+  for (const [id, el] of Object.entries(model.elements)) {
+    if (el.type !== 'wall' || el.level !== level) continue
+    const [[ax, ay], [bx, by]] = [el.start!, el.end!]
+    const length = Math.hypot(bx - ax, by - ay)
+    const along = Math.max(0, Math.min(length, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / length))
+    const gap = Math.hypot(x - ax - ((bx - ax) * along) / length, y - ay - ((by - ay) * along) / length)
+    if (gap < 0.5 && (!best || gap < best.gap)) best = { id, along, length, gap }
+  }
+  return best
+}
+
+/** 2D drafting view: metric grid, endpoint and 0.1 m snap, Shift for ortho, middle drag to pan, wheel to zoom. */
+export default function Plan({ model, before, diff, level, tool, fit, hidden, selected, onSelect, onDraw, onCursor }: Props) {
+  const svg = useRef<SVGSVGElement>(null)
+  const [view, setView] = useState({ x: -4, y: -10, w: 18 })
+  const [size, setSize] = useState({ width: 800, height: 600 })
+  // the first wall point belongs to one tool and level; switching either forgets it
+  const [first, setFirst] = useState<{ key: string; point: Point }>()
+  const start = first?.key === `${tool} ${level}` ? first.point : undefined
+  const setStart = (point?: Point) => setFirst(point && { key: `${tool} ${level}`, point })
+  const [cursor, setCursor] = useState<Point>([0, 0])
+  const pan = useRef<{ x: number; y: number }>(null)
+  const h = (view.w * size.height) / size.width
+
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setSize(entry.contentRect))
+    observer.observe(svg.current!)
+    return () => observer.disconnect()
+  }, [])
+
+  const latest = useRef(model)
+  useEffect(() => {
+    latest.current = model
+  }, [model])
+  useEffect(() => {
+    const points = Object.values(latest.current.elements).flatMap((el) => el.points ?? (el.start ? [el.start, el.end!] : []))
+    if (!points.length) return
+    const box = svg.current!.getBoundingClientRect()
+    const xs = points.map((p) => p[0])
+    const ys = points.map((p) => -p[1])
+    const [spanX, spanY] = [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)]
+    const w = Math.max(spanX + 3, ((spanY + 3) * box.width) / box.height)
+    setView({ x: (Math.max(...xs) + Math.min(...xs) - w) / 2, y: (Math.max(...ys) + Math.min(...ys) - (w * box.height) / box.width) / 2, w })
+  }, [fit])
+
+  useEffect(() => {
+    const cancel = (e: KeyboardEvent) => e.key === 'Escape' && setFirst(undefined)
+    addEventListener('keydown', cancel)
+    return () => removeEventListener('keydown', cancel)
+  }, [])
+
+  const world = (e: { clientX: number; clientY: number }): Point => {
+    const box = svg.current!.getBoundingClientRect()
+    return [view.x + ((e.clientX - box.left) / box.width) * view.w, -(view.y + ((e.clientY - box.top) / box.height) * h)]
+  }
+
+  const snap = (p: Point, ortho: boolean): Point => {
+    for (const el of Object.values(model.elements)) {
+      for (const end of el.level === level && el.start ? [el.start, el.end!] : []) {
+        if (Math.hypot(end[0] - p[0], end[1] - p[1]) < view.w / 80) return end
+      }
+    }
+    let [x, y] = [round(p[0]), round(p[1])]
+    if (ortho && start) {
+      if (Math.abs(x - start[0]) > Math.abs(y - start[1])) y = start[1]
+      else x = start[0]
+    }
+    return [x, y]
+  }
+
+  const move = (e: ReactPointerEvent) => {
+    if (pan.current) {
+      const scale = view.w / size.width
+      const { x, y } = pan.current
+      pan.current = { x: e.clientX, y: e.clientY }
+      setView((v) => ({ ...v, x: v.x - (e.clientX - x) * scale, y: v.y - (e.clientY - y) * scale }))
+      return
+    }
+    const p = snap(world(e), e.shiftKey)
+    setCursor(p)
+    const length = start ? `   length ${Math.hypot(p[0] - start[0], p[1] - start[1]).toFixed(2)} m` : ''
+    onCursor(`X ${p[0].toFixed(2)}   Y ${p[1].toFixed(2)}${length}`)
+  }
+
+  const click = (e: ReactPointerEvent) => {
+    if (e.button === 1 || e.button === 2) {
+      pan.current = { x: e.clientX, y: e.clientY }
+      svg.current!.setPointerCapture(e.pointerId)
+      return
+    }
+    const raw = world(e)
+    if (tool === 'wall') {
+      const p = snap(raw, e.shiftKey)
+      if (start && Math.hypot(p[0] - start[0], p[1] - start[1]) >= 0.1) {
+        onDraw({ op: 'wall.create', id: newId('wall'), level, start, end: p })
+      }
+      setStart(p)
+    } else if (tool === 'door' || tool === 'window') {
+      const hit = hitWall(model, level, raw)
+      if (!hit) return
+      const width = tool === 'door' ? 0.9 : 1.5
+      const offset = round(Math.max(0, Math.min(hit.length - width, hit.along - width / 2)))
+      onDraw({ op: `${tool}.create`, id: newId(tool), wall: hit.id, offset, width })
+    } else {
+      onSelect((e.target as SVGElement).closest('[data-id]')?.getAttribute('data-id') ?? '')
+    }
+  }
+
+  const removed = (diff?.removed ?? []).map((id) => [id, before!.elements[id]] as const)
+  const all = [...Object.entries(model.elements), ...removed]
+    .filter(([, el]) => el.type !== 'level' && !hidden.has(el.type))
+    .filter(([, el]) => (el.level ?? (model.elements[el.wall!] ?? before?.elements[el.wall!])?.level) === level)
+    .sort(([, a], [, b]) => ORDER.indexOf(a.type) - ORDER.indexOf(b.type))
+  const mark = (id: string): Mark => (['added', 'changed', 'removed'] as const).find((k) => diff?.[k].includes(id))
+
+  const shape = (id: string, el: Element): ReactNode => {
+    const m = mark(id)
+    const cls = `el ${el.type} ${m ?? ''} ${id === selected ? 'selected' : ''}`
+    if (el.points) {
+      const cx = el.points.reduce((s, p) => s + p[0], 0) / el.points.length
+      const cy = el.points.reduce((s, p) => s + p[1], 0) / el.points.length
+      return (
+        <g key={id} data-id={id} className={cls}>
+          <polygon points={el.points.map(([x, y]) => `${x},${-y}`).join(' ')} />
+          {el.type === 'space' && (
+            <text x={cx} y={-cy}>
+              {el.name}
+              <tspan x={cx} dy="1.3em" className="area">
+                {Math.abs(el.points.reduce((s, [x, y], i) => { const [nx, ny] = el.points![(i + 1) % el.points!.length]; return s + x * ny - nx * y }, 0) / 2).toFixed(1)} m²
+              </tspan>
+            </text>
+          )}
+        </g>
+      )
+    }
+    const host = el.wall ? (model.elements[el.wall] ?? before?.elements[el.wall]) : undefined
+    const ends = el.start ? [el.start, el.end!] : host ? opening(el, host) : undefined
+    if (!ends) return null
+    const [[x1, y1], [x2, y2]] = ends
+    const length = Math.hypot(x2 - x1, y2 - y1)
+    const angle = (-Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI
+    const upright = angle > 90 || angle < -89 ? angle + 180 : angle
     return (
-      <g className={cls}>
-        {title}
-        <polygon points={el.points.map(([x, y]) => `${x},${-y}`).join(' ')} />
-        {el.type === 'space' && (
-          <text x={cx} y={-cy}>
-            {el.name}
+      <g key={id} data-id={id} className={cls}>
+        <line x1={x1} y1={-y1} x2={x2} y2={-y2} />
+        {el.type === 'wall' && (
+          <text className="dim" transform={`translate(${(x1 + x2) / 2} ${-(y1 + y2) / 2}) rotate(${upright})`} dy="-0.22">
+            {length.toFixed(2)}
+          </text>
+        )}
+        {m && (
+          <text className="symbol" x={(x1 + x2) / 2} y={-(y1 + y2) / 2} dy="0.2">
+            {m === 'added' ? '+' : m === 'changed' ? '~' : '×'}
           </text>
         )}
       </g>
     )
   }
-  const host = el.wall ? model.elements[el.wall] : undefined
-  const ends = el.start ? [el.start, el.end!] : host ? opening(el, host) : undefined
-  if (!ends) return null
-  const [[x1, y1], [x2, y2]] = ends
-  return (
-    <g className={cls}>
-      {title}
-      <line x1={x1} y1={-y1} x2={x2} y2={-y2} />
-      {mark && (
-        <text className="symbol" x={(x1 + x2) / 2} y={-(y1 + y2) / 2}>
-          {mark === 'added' ? '+' : mark === 'changed' ? '~' : '×'}
-        </text>
-      )}
-    </g>
-  )
-}
 
-const ORDER = ['slab', 'roof', 'space', 'wall', 'door', 'window']
-
-export default function Plan({ model, before, diff }: { model: Model; before?: Model; diff?: Diff }) {
-  const levels = Object.keys(model.elements).filter((k) => model.elements[k].type === 'level')
-  const removed = (diff?.removed ?? []).map((id) => [id, before!.elements[id]] as const)
-  const all = [...Object.entries(model.elements), ...removed].filter(([, el]) => el.type !== 'level')
-  const points = all.flatMap(([, el]) => el.points ?? (el.start ? [el.start, el.end!] : []))
-  if (!points.length) return <p className="empty">The model is empty.</p>
-  const xs = points.map((p) => p[0])
-  const ys = points.map((p) => -p[1])
-  const box = [Math.min(...xs) - 1, Math.min(...ys) - 1, Math.max(...xs) - Math.min(...xs) + 2, Math.max(...ys) - Math.min(...ys) + 2]
-  const mark = (id: string): Mark =>
-    (['added', 'changed', 'removed'] as const).find((k) => diff?.[k].includes(id))
-  const levelOf = (el: Element) =>
-    el.level ?? (el.wall ? (model.elements[el.wall] ?? before?.elements[el.wall])?.level : undefined)
   return (
-    <>
-      {[...new Set([...levels, ...all.map(([, el]) => levelOf(el)!)])].map((level) => (
-        <figure key={level}>
-          <figcaption>{level}</figcaption>
-          <svg viewBox={box.join(' ')} role="img" aria-label={`Plan of ${level}`}>
-            {all
-              .filter(([, el]) => levelOf(el) === level)
-              .sort(([, a], [, b]) => ORDER.indexOf(a.type) - ORDER.indexOf(b.type))
-              .map(([id, el]) => (
-                <Shape key={id} id={id} el={el} model={diff?.removed.includes(id) ? before! : model} mark={mark(id)} />
-              ))}
-          </svg>
-        </figure>
-      ))}
-    </>
+    <svg
+      ref={svg}
+      className={`plan tool-${tool}`}
+      viewBox={`${view.x} ${view.y} ${view.w} ${h}`}
+      role="application"
+      aria-label="2D plan drawing. Elements are also listed in the project browser."
+      onPointerDown={click}
+      onPointerMove={move}
+      onPointerUp={() => (pan.current = null)}
+      onContextMenu={(e) => e.preventDefault()}
+      onDoubleClick={() => setStart(undefined)}
+      onWheel={(e) => {
+        const [x, y] = world(e)
+        const factor = e.deltaY > 0 ? 1.12 : 1 / 1.12
+        setView((v) => (v.w * factor < 2 || v.w * factor > 600 ? v : { w: v.w * factor, x: x - (x - v.x) * factor, y: -y - (-y - v.y) * factor }))
+      }}
+    >
+      <defs>
+        <pattern id="minor" width="0.5" height="0.5" patternUnits="userSpaceOnUse">
+          <path d="M0.5 0H0V0.5" className="grid-minor" />
+        </pattern>
+        <pattern id="major" width="5" height="5" patternUnits="userSpaceOnUse">
+          <rect width="5" height="5" fill="url(#minor)" />
+          <path d="M5 0H0V5" className="grid-major" />
+        </pattern>
+      </defs>
+      <rect x={view.x} y={view.y} width={view.w} height={h} fill="url(#major)" />
+      {all.map(([id, el]) => shape(id, el))}
+      {tool === 'wall' && start && <line className="rubber" x1={start[0]} y1={-start[1]} x2={cursor[0]} y2={-cursor[1]} />}
+      {tool !== 'select' && <circle className="snap" cx={cursor[0]} cy={-cursor[1]} r={view.w / 180} />}
+    </svg>
   )
 }

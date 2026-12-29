@@ -54,7 +54,9 @@ def test_nothing_changes_until_approval_and_ifc_ids_are_stable(store):
 
 def test_moving_a_wall_drags_joined_walls_and_rooms(store):
     pid = built(store)
-    p = store.propose(pid, 1, [{"op": "wall.move", "id": "east", "dx": 0.5, "dy": 0}], "agent")
+    p = store.propose(
+        pid, 1, [{"op": "wall.move", "id": "east", "dx": 0.5, "dy": 0}], "agent"
+    )
     assert p["diff"]["changed"] == ["east", "floor", "north", "r2", "south"]
     assert p["result"]["elements"]["r2"]["points"][1] == [8.5, 0]
 
@@ -88,8 +90,22 @@ def test_undo_keeps_history(store):
     [
         {"op": "door.create", "id": "x", "wall": "mid", "offset": 0, "width": 5},
         {"op": "door.create", "id": "x", "wall": "mid", "offset": 1.2},
-        {"op": "wall.create", "id": "x", "level": "L1", "start": (0, 0), "end": (1, 0), "thickness": -1},
-        {"op": "wall.create", "id": "x", "level": "L1", "start": (0, 0), "end": (1, 0), "colour": "red"},
+        {
+            "op": "wall.create",
+            "id": "x",
+            "level": "L1",
+            "start": (0, 0),
+            "end": (1, 0),
+            "thickness": -1,
+        },
+        {
+            "op": "wall.create",
+            "id": "x",
+            "level": "L1",
+            "start": (0, 0),
+            "end": (1, 0),
+            "colour": "red",
+        },
         {"op": "element.delete", "id": "mid"},
         {"op": "run.code", "id": "x"},
     ],

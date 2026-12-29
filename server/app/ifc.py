@@ -22,6 +22,7 @@ def to_ifc(project_id: str, name: str, doc: dict[str, Any]) -> Building:
         openings = [(k, v) for k, v in elements.items() if v.get("wall") in walls]
         for eid, el in here + openings:
             building.add(index, [_spec(eid, el)])
+
     def stable(entity: Any, key: str) -> None:
         value = uuid.uuid5(uuid.NAMESPACE_URL, f"axiom:{project_id}:{key}")
         entity.GlobalId = ifcopenshell.guid.compress(value.hex)
@@ -31,7 +32,9 @@ def to_ifc(project_id: str, name: str, doc: dict[str, Any]) -> Building:
     for storey, (level_id, level) in zip(building.storeys, levels, strict=True):
         storey.entity.Name = level.get("name") or level_id
         stable(storey.entity, level_id)
-    for product in building.model.by_type("IfcElement") + building.model.by_type("IfcSpace"):
+    for product in building.model.by_type("IfcElement") + building.model.by_type(
+        "IfcSpace"
+    ):
         if product.Name in elements:
             stable(product, product.Name)
             label = elements[product.Name].get("name")
@@ -43,14 +46,34 @@ def to_ifc(project_id: str, name: str, doc: dict[str, Any]) -> Building:
 def _spec(eid: str, el: dict[str, Any]) -> dict[str, Any]:
     kind = el["type"]
     if kind == "wall":
-        spec = {"type": "wall", "id": eid, "from": el["start"], "to": el["end"], "name": eid}
+        spec = {
+            "type": "wall",
+            "id": eid,
+            "from": el["start"],
+            "to": el["end"],
+            "name": eid,
+        }
         return spec | {k: el[k] for k in ("thickness", "height", "external") if k in el}
     if kind in ("door", "window"):
         spec = {"type": kind, "host": el["wall"], "name": eid}
-        return spec | {k: el[k] for k in ("offset", "width", "height", "sill", "fire_rating") if k in el}
+        return spec | {
+            k: el[k]
+            for k in ("offset", "width", "height", "sill", "fire_rating")
+            if k in el
+        }
     if kind == "space":
-        return {"type": "space", "name": eid, "long_name": el["name"], "points": el["points"]}
-    return {"type": kind, "name": eid, "points": el["points"], "thickness": el["thickness"]}
+        return {
+            "type": "space",
+            "name": eid,
+            "long_name": el["name"],
+            "points": el["points"],
+        }
+    return {
+        "type": kind,
+        "name": eid,
+        "points": el["points"],
+        "thickness": el["thickness"],
+    }
 
 
 def schema_errors(building: Building) -> list[str]:

@@ -49,21 +49,46 @@ def check(ifc: bytes, building_use: str) -> dict[str, Any]:
     directory = bim_dir()
     if not (directory / "src" / "axiom" / "rules" / "kz_norms").is_dir():
         return unavailable("Axiom BIM was not found; set AXIOM_BIM_DIR")
-    env = {k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR", "LANG") if k in os.environ}
+    env = {
+        k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR", "LANG") if k in os.environ
+    }
     with tempfile.TemporaryDirectory(prefix="axiom-check-") as tmp:
         model = Path(tmp) / "model.ifc"
         model.write_bytes(ifc)
-        command = ["uv", "run", "--frozen", "--directory", str(directory), "python", "-c", SCRIPT]
+        command = [
+            "uv",
+            "run",
+            "--frozen",
+            "--directory",
+            str(directory),
+            "python",
+            "-c",
+            SCRIPT,
+        ]
         try:
             run = subprocess.run(
-                [*command, str(model), building_use], env=env, capture_output=True, text=True, timeout=120, check=False
+                [*command, str(model), building_use],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
             )
             if run.returncode != 0:
-                logging.getLogger(__name__).warning("norm check failed: %s", run.stderr[-800:])
+                logging.getLogger(__name__).warning(
+                    "norm check failed: %s", run.stderr[-800:]
+                )
                 return unavailable("the norm checker failed; see the server log")
             result = json.loads(run.stdout.strip().splitlines()[-1])
-        except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError, IndexError) as exc:
-            return unavailable(f"the norm checker did not finish ({type(exc).__name__})")
+        except (
+            OSError,
+            subprocess.TimeoutExpired,
+            json.JSONDecodeError,
+            IndexError,
+        ) as exc:
+            return unavailable(
+                f"the norm checker did not finish ({type(exc).__name__})"
+            )
     return {
         "status": "done",
         "building_use": building_use,

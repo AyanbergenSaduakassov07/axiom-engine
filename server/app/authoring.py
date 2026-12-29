@@ -28,7 +28,12 @@ MAX_STOREYS = 60
 MAX_SPAN_M = 300.0
 CONCRETE = "Reinforced concrete C30/37"
 # structural classes get concrete by default; walls choose their own material in _wall
-DEFAULT_MATERIAL = {"IfcColumn": CONCRETE, "IfcBeam": CONCRETE, "IfcSlab": CONCRETE, "IfcStair": CONCRETE}
+DEFAULT_MATERIAL = {
+    "IfcColumn": CONCRETE,
+    "IfcBeam": CONCRETE,
+    "IfcSlab": CONCRETE,
+    "IfcStair": CONCRETE,
+}
 # viewer colours (r, g, b, transparency), keyed by material name first, then IFC class
 COLOURS = {
     CONCRETE: (0.72, 0.71, 0.68, 0.0),
@@ -39,7 +44,9 @@ COLOURS = {
     "IfcRoof": (0.35, 0.36, 0.38, 0.0),
     "IfcSpace": (0.6, 0.8, 0.65, 0.85),
 }
-RISER_TARGET_M = 0.165  # comfortable office riser; actual riser = storey height / risers
+RISER_TARGET_M = (
+    0.165  # comfortable office riser; actual riser = storey height / risers
+)
 
 # kind → (IfcFurniture predefined type, default width, depth, height in m)
 FURNITURE: dict[str, tuple[str, float, float, float]] = {
@@ -62,12 +69,20 @@ def new_ifc4() -> ifcopenshell.file:
     return model
 
 
-def closed_profile(model: ifcopenshell.file, pts: list[tuple[float, float]]) -> ifcopenshell.entity_instance:
+def closed_profile(
+    model: ifcopenshell.file, pts: list[tuple[float, float]]
+) -> ifcopenshell.entity_instance:
     """An area profile bounded by pts; RV 1.2 has no IfcPolyline or IfcRectangleProfileDef."""
     corners = [(float(x), float(y)) for x, y in pts]
-    points = model.create_entity("IfcCartesianPointList2D", CoordList=[*corners, corners[0]])
-    curve = model.create_entity("IfcIndexedPolyCurve", Points=points, SelfIntersect=False)
-    return model.create_entity("IfcArbitraryClosedProfileDef", ProfileType="AREA", OuterCurve=curve)
+    points = model.create_entity(
+        "IfcCartesianPointList2D", CoordList=[*corners, corners[0]]
+    )
+    curve = model.create_entity(
+        "IfcIndexedPolyCurve", Points=points, SelfIntersect=False
+    )
+    return model.create_entity(
+        "IfcArbitraryClosedProfileDef", ProfileType="AREA", OuterCurve=curve
+    )
 
 
 class AuthoringError(ValueError):
@@ -82,10 +97,16 @@ def _num(
     high: float = MAX_SPAN_M,
 ) -> float:
     value = spec.get(key, default)
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+    ):
         raise AuthoringError(f"{spec.get('type', 'element')}: '{key}' must be a number")
     if not low <= value <= high:
-        raise AuthoringError(f"{spec.get('type', 'element')}: '{key}'={value} outside {low}..{high}")
+        raise AuthoringError(
+            f"{spec.get('type', 'element')}: '{key}'={value} outside {low}..{high}"
+        )
     return float(value)
 
 
@@ -94,7 +115,9 @@ def _polygon(spec: dict[str, Any]) -> list[tuple[float, float]]:
     if "points" in spec:
         pts = spec["points"]
         if not isinstance(pts, list) or len(pts) < 3:
-            raise AuthoringError(f"{spec.get('type')}: 'points' needs at least 3 [x, y] pairs")
+            raise AuthoringError(
+                f"{spec.get('type')}: 'points' needs at least 3 [x, y] pairs"
+            )
         return [(_num({"v": p[0]}, "v"), _num({"v": p[1]}, "v")) for p in pts]
     x, y = _num(spec, "x"), _num(spec, "y")
     w, d = _num(spec, "width", low=0.05), _num(spec, "depth", low=0.05)
@@ -102,7 +125,15 @@ def _polygon(spec: dict[str, Any]) -> list[tuple[float, float]]:
 
 
 def _area(pts: list[tuple[float, float]]) -> float:
-    return abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1], strict=True))) / 2
+    return (
+        abs(
+            sum(
+                x1 * y2 - x2 * y1
+                for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1], strict=True)
+            )
+        )
+        / 2
+    )
 
 
 def _matrix(x: float, y: float, z: float, angle: float = 0.0) -> np.ndarray:
@@ -119,14 +150,20 @@ class Storey:
     elevation: float
     height: float
     specs: list[dict[str, Any]] = field(default_factory=list)
-    hosts: dict[str, tuple[ifcopenshell.entity_instance, np.ndarray, float]] = field(default_factory=dict)
+    hosts: dict[str, tuple[ifcopenshell.entity_instance, np.ndarray, float]] = field(
+        default_factory=dict
+    )
 
 
 class Building:
     """An IFC4 project with site, building and storeys; add elements storey by storey."""
 
     def __init__(
-        self, name: str, storey_heights: list[float], description: str = "", crs: str | None = None
+        self,
+        name: str,
+        storey_heights: list[float],
+        description: str = "",
+        crs: str | None = None,
     ) -> None:
         if not name.strip() or len(name) > 80:
             raise AuthoringError("name must have 1 to 80 characters")
@@ -136,7 +173,8 @@ class Building:
         self.model = new_ifc4()
         project = self._create("IfcProject", name)
         project.Description = (
-            description or "Concept model built with Axiom authoring — not for construction."
+            description
+            or "Concept model built with Axiom authoring — not for construction."
         )
         units = [
             ifcopenshell.api.unit.add_si_unit(self.model, unit_type=t)
@@ -145,15 +183,26 @@ class Building:
         ifcopenshell.api.unit.assign_unit(self.model, units=units)
         ctx = ifcopenshell.api.context.add_context(self.model, context_type="Model")
         self.body = ifcopenshell.api.context.add_context(
-            self.model, context_type="Model", context_identifier="Body", target_view="MODEL_VIEW", parent=ctx
+            self.model,
+            context_type="Model",
+            context_identifier="Body",
+            target_view="MODEL_VIEW",
+            parent=ctx,
         )
-        site, self.building = self._create("IfcSite", "Site"), self._create("IfcBuilding", name)
+        site, self.building = (
+            self._create("IfcSite", "Site"),
+            self._create("IfcBuilding", name),
+        )
         for parent, child in ((project, site), (site, self.building)):
-            ifcopenshell.api.aggregate.assign_object(self.model, products=[child], relating_object=parent)
+            ifcopenshell.api.aggregate.assign_object(
+                self.model, products=[child], relating_object=parent
+            )
             ifcopenshell.api.geometry.edit_object_placement(self.model, product=child)
         if crs:  # e.g. "EPSG:32642"; model origin = map origin until the surveyor gives real offsets
             ifcopenshell.api.georeference.add_georeferencing(self.model)
-            ifcopenshell.api.georeference.edit_georeferencing(self.model, projected_crs={"Name": crs})
+            ifcopenshell.api.georeference.edit_georeferencing(
+                self.model, projected_crs={"Name": crs}
+            )
         self.materials: dict[str, ifcopenshell.entity_instance] = {}
         self.styles: dict[str, ifcopenshell.entity_instance] = {}
         self.storeys: list[Storey] = []
@@ -173,7 +222,9 @@ class Building:
     def _add_storey(self, name: str, elevation: float, height: float) -> None:
         entity = self._create("IfcBuildingStorey", name)
         entity.Elevation = elevation
-        ifcopenshell.api.aggregate.assign_object(self.model, products=[entity], relating_object=self.building)
+        ifcopenshell.api.aggregate.assign_object(
+            self.model, products=[entity], relating_object=self.building
+        )
         ifcopenshell.api.geometry.edit_object_placement(
             self.model, product=entity, matrix=_matrix(0, 0, elevation)
         )
@@ -181,7 +232,9 @@ class Building:
 
     def storey(self, index: int) -> Storey:
         if not 0 <= index < len(self.storeys):
-            raise AuthoringError(f"storey index {index} outside 0..{len(self.storeys) - 1}")
+            raise AuthoringError(
+                f"storey index {index} outside 0..{len(self.storeys) - 1}"
+            )
         return self.storeys[index]
 
     # ---- public API ------------------------------------------------------------------------------
@@ -194,7 +247,9 @@ class Building:
             kind = spec.get("type")
             maker = _MAKERS.get(kind)  # type: ignore[arg-type]
             if maker is None:
-                raise AuthoringError(f"unknown element type {kind!r}; use one of {sorted(_MAKERS)}")
+                raise AuthoringError(
+                    f"unknown element type {kind!r}; use one of {sorted(_MAKERS)}"
+                )
             product = maker(self, st, spec)
             st.specs.append(dict(spec))
             labels.append(f"{product.is_a()} {product.Name}")
@@ -207,7 +262,9 @@ class Building:
 
     def summary(self) -> dict[str, Any]:
         counts: dict[str, int] = {}
-        for product in self.model.by_type("IfcElement") + self.model.by_type("IfcSpace"):
+        for product in self.model.by_type("IfcElement") + self.model.by_type(
+            "IfcSpace"
+        ):
             counts[product.is_a()] = counts.get(product.is_a(), 0) + 1
         return {
             "name": self.name,
@@ -236,7 +293,9 @@ class Building:
         matrix: np.ndarray,
         representation: ifcopenshell.entity_instance | None,
     ) -> None:
-        if not product.is_a("IfcOpeningElement"):  # openings hang off their host via IfcRelVoidsElement
+        if not product.is_a(
+            "IfcOpeningElement"
+        ):  # openings hang off their host via IfcRelVoidsElement
             ifcopenshell.api.spatial.assign_container(
                 self.model, products=[product], relating_structure=st.entity
             )
@@ -249,20 +308,29 @@ class Building:
             self.material(product, DEFAULT_MATERIAL[product.is_a()])
         world = matrix.copy()
         world[2, 3] += st.elevation
-        ifcopenshell.api.geometry.edit_object_placement(self.model, product=product, matrix=world)
+        ifcopenshell.api.geometry.edit_object_placement(
+            self.model, product=product, matrix=world
+        )
 
     def box(self, dx: float, dy: float, dz: float) -> ifcopenshell.entity_instance:
         """A box from (0, 0, 0) to (dx, dy, dz) in the product's local axes."""
         return self.extrusion([(0, 0), (dx, 0), (dx, dy), (0, dy)], dz)
 
-    def extrusion(self, pts: list[tuple[float, float]], depth: float) -> ifcopenshell.entity_instance:
+    def extrusion(
+        self, pts: list[tuple[float, float]], depth: float
+    ) -> ifcopenshell.entity_instance:
         return ifcopenshell.api.geometry.add_profile_representation(
-            self.model, context=self.body, profile=closed_profile(self.model, pts), depth=depth
+            self.model,
+            context=self.body,
+            profile=closed_profile(self.model, pts),
+            depth=depth,
         )
 
     def material(self, product: ifcopenshell.entity_instance, name: str) -> None:
         if name not in self.materials:
-            self.materials[name] = ifcopenshell.api.material.add_material(self.model, name=name)
+            self.materials[name] = ifcopenshell.api.material.add_material(
+                self.model, name=name
+            )
         ifcopenshell.api.material.assign_material(
             self.model, products=[product], material=self.materials[name]
         )
@@ -291,7 +359,11 @@ class Building:
             )
 
     def pset(
-        self, product: ifcopenshell.entity_instance, name: str, props: dict[str, Any], qto: bool = False
+        self,
+        product: ifcopenshell.entity_instance,
+        name: str,
+        props: dict[str, Any],
+        qto: bool = False,
     ) -> None:
         if qto:
             q = ifcopenshell.api.pset.add_qto(self.model, product=product, name=name)
@@ -304,7 +376,9 @@ class Building:
 # ---- element makers: (building, storey, spec) → product --------------------------------------------
 
 
-def _wall(b: Building, st: Storey, spec: dict[str, Any]) -> ifcopenshell.entity_instance:
+def _wall(
+    b: Building, st: Storey, spec: dict[str, Any]
+) -> ifcopenshell.entity_instance:
     """{'type': 'wall', 'from': [x, y], 'to': [x, y], 'thickness', 'height'?, 'id'?, 'name'?, 'external'?}"""
     (x1, y1), (x2, y2) = spec.get("from", (None, None)), spec.get("to", (None, None))
     x1, y1, x2, y2 = (_num({"type": "wall", "v": v}, "v") for v in (x1, y1, x2, y2))
@@ -320,7 +394,12 @@ def _wall(b: Building, st: Storey, spec: dict[str, Any]) -> ifcopenshell.entity_
         "SOLIDWALL" if external or spec.get("load_bearing") else "PARTITIONING",
     )
     rep = ifcopenshell.api.geometry.add_wall_representation(
-        b.model, context=b.body, length=length, height=height, thickness=thickness, offset=-thickness / 2
+        b.model,
+        context=b.body,
+        length=length,
+        height=height,
+        thickness=thickness,
+        offset=-thickness / 2,
     )
     matrix = _matrix(x1, y1, 0.0, math.atan2(y2 - y1, x2 - x1))
     b.place(st, wall, matrix, rep)
@@ -328,7 +407,11 @@ def _wall(b: Building, st: Storey, spec: dict[str, Any]) -> ifcopenshell.entity_
         wall,
         str(
             spec.get("material")
-            or (CONCRETE if external or spec.get("load_bearing") else "Gypsum board partition")
+            or (
+                CONCRETE
+                if external or spec.get("load_bearing")
+                else "Gypsum board partition"
+            )
         ),
     )
     b.pset(
@@ -339,7 +422,12 @@ def _wall(b: Building, st: Storey, spec: dict[str, Any]) -> ifcopenshell.entity_
     b.pset(
         wall,
         "Qto_WallBaseQuantities",
-        {"Length": length, "Height": height, "Width": thickness, "NetSideArea": length * height},
+        {
+            "Length": length,
+            "Height": height,
+            "Width": thickness,
+            "NetSideArea": length * height,
+        },
         qto=True,
     )
     if spec.get("id"):
@@ -347,7 +435,9 @@ def _wall(b: Building, st: Storey, spec: dict[str, Any]) -> ifcopenshell.entity_
     return wall
 
 
-def _opening(b: Building, st: Storey, spec: dict[str, Any], kind: str) -> ifcopenshell.entity_instance:
+def _opening(
+    b: Building, st: Storey, spec: dict[str, Any], kind: str
+) -> ifcopenshell.entity_instance:
     """{'type': 'door'|'window', 'host': wall id, 'offset': m along wall, 'width', 'height', 'sill'?}"""
     host = st.hosts.get(str(spec.get("host")))
     if host is None:
@@ -365,7 +455,9 @@ def _opening(b: Building, st: Storey, spec: dict[str, Any], kind: str) -> ifcope
     b.place(st, hole, local, b.box(width, t + 0.02, height))
     ifcopenshell.api.feature.add_feature(b.model, feature=hole, element=wall)
     ifc_class, name = (
-        ("IfcDoor", spec.get("name") or "Door") if is_door else ("IfcWindow", spec.get("name") or "Window")
+        ("IfcDoor", spec.get("name") or "Door")
+        if is_door
+        else ("IfcWindow", spec.get("name") or "Window")
     )
     filler = b._create(ifc_class, name, "DOOR" if is_door else "WINDOW")
     filler.OverallWidth, filler.OverallHeight = width, height
@@ -374,7 +466,13 @@ def _opening(b: Building, st: Storey, spec: dict[str, Any], kind: str) -> ifcope
         ifcopenshell.api.geometry.add_door_representation
         if is_door
         else ifcopenshell.api.geometry.add_window_representation
-    )(b.model, context=b.body, overall_height=height, overall_width=width, lining_properties=lining)
+    )(
+        b.model,
+        context=b.body,
+        overall_height=height,
+        overall_width=width,
+        lining_properties=lining,
+    )
     b.place(st, filler, wall_matrix @ _matrix(offset, -t / 2, sill), rep)
     ifcopenshell.api.feature.add_filling(b.model, opening=hole, element=filler)
     if is_door and spec.get("fire_rating"):
@@ -382,14 +480,18 @@ def _opening(b: Building, st: Storey, spec: dict[str, Any], kind: str) -> ifcope
     return filler
 
 
-def _slab(b: Building, st: Storey, spec: dict[str, Any]) -> ifcopenshell.entity_instance:
+def _slab(
+    b: Building, st: Storey, spec: dict[str, Any]
+) -> ifcopenshell.entity_instance:
     """{'type': 'slab'|'roof', points or x/y/width/depth, 'thickness'?, 'z'?} top face at z"""
     pts = _polygon(spec)
     thickness = _num(spec, "thickness", 0.25, 0.05, 2.0)
     roof = spec["type"] == "roof"
     z = _num(spec, "z", st.height if roof else 0.0)
     slab = b._create(
-        "IfcSlab", spec.get("name") or ("Roof slab" if roof else "Floor slab"), "ROOF" if roof else "FLOOR"
+        "IfcSlab",
+        spec.get("name") or ("Roof slab" if roof else "Floor slab"),
+        "ROOF" if roof else "FLOOR",
     )
     b.place(st, slab, _matrix(0, 0, z - thickness), b.extrusion(pts, thickness))
     area = _area(pts)
@@ -402,7 +504,9 @@ def _slab(b: Building, st: Storey, spec: dict[str, Any]) -> ifcopenshell.entity_
     return slab
 
 
-def _space(b: Building, st: Storey, spec: dict[str, Any]) -> ifcopenshell.entity_instance:
+def _space(
+    b: Building, st: Storey, spec: dict[str, Any]
+) -> ifcopenshell.entity_instance:
     """{'type': 'space', points or rect, 'name': number, 'long_name': e.g. 'Open office', 'category'?}"""
     pts = _polygon(spec)
     height = _num(spec, "height", st.height - 0.3, 2.0, 12.0)
@@ -410,7 +514,9 @@ def _space(b: Building, st: Storey, spec: dict[str, Any]) -> ifcopenshell.entity
     space.LongName = spec.get("long_name")
     if spec.get("category"):
         space.ObjectType = str(spec["category"])
-    ifcopenshell.api.aggregate.assign_object(b.model, products=[space], relating_object=st.entity)
+    ifcopenshell.api.aggregate.assign_object(
+        b.model, products=[space], relating_object=st.entity
+    )
     ifcopenshell.api.geometry.assign_representation(
         b.model, product=space, representation=b.extrusion(pts, height)
     )
@@ -427,12 +533,22 @@ def _space(b: Building, st: Storey, spec: dict[str, Any]) -> ifcopenshell.entity
     return space
 
 
-def _column(b: Building, st: Storey, spec: dict[str, Any]) -> ifcopenshell.entity_instance:
+def _column(
+    b: Building, st: Storey, spec: dict[str, Any]
+) -> ifcopenshell.entity_instance:
     """{'type': 'column', 'x', 'y' (centre), 'width'?, 'depth'?, 'height'?}"""
-    w, d = _num(spec, "width", 0.4, 0.1, 3.0), _num(spec, "depth", spec.get("width", 0.4), 0.1, 3.0)
+    w, d = (
+        _num(spec, "width", 0.4, 0.1, 3.0),
+        _num(spec, "depth", spec.get("width", 0.4), 0.1, 3.0),
+    )
     h = _num(spec, "height", st.height, 0.5, 12.0)
     col = b._create("IfcColumn", spec.get("name") or "Column", "COLUMN")
-    b.place(st, col, _matrix(_num(spec, "x") - w / 2, _num(spec, "y") - d / 2, 0.0), b.box(w, d, h))
+    b.place(
+        st,
+        col,
+        _matrix(_num(spec, "x") - w / 2, _num(spec, "y") - d / 2, 0.0),
+        b.box(w, d, h),
+    )
     b.pset(col, "Pset_ColumnCommon", {"LoadBearing": True, "IsExternal": False})
     b.pset(
         col,
@@ -443,13 +559,17 @@ def _column(b: Building, st: Storey, spec: dict[str, Any]) -> ifcopenshell.entit
     return col
 
 
-def _beam(b: Building, st: Storey, spec: dict[str, Any]) -> ifcopenshell.entity_instance:
+def _beam(
+    b: Building, st: Storey, spec: dict[str, Any]
+) -> ifcopenshell.entity_instance:
     """{'type': 'beam', 'from': [x, y], 'to': [x, y], 'width'?, 'depth'?} hung below the storey ceiling."""
     (x1, y1), (x2, y2) = spec["from"], spec["to"]
     length = math.hypot(x2 - x1, y2 - y1)
     w, d = _num(spec, "width", 0.3, 0.1, 2.0), _num(spec, "depth", 0.5, 0.1, 3.0)
     beam = b._create("IfcBeam", spec.get("name") or "Beam", "BEAM")
-    m = _matrix(x1, y1, st.height - d, math.atan2(y2 - y1, x2 - x1)) @ _matrix(0, -w / 2, 0)
+    m = _matrix(x1, y1, st.height - d, math.atan2(y2 - y1, x2 - x1)) @ _matrix(
+        0, -w / 2, 0
+    )
     b.place(st, beam, m, b.box(length, w, d))
     b.pset(
         beam,
@@ -460,7 +580,9 @@ def _beam(b: Building, st: Storey, spec: dict[str, Any]) -> ifcopenshell.entity_
     return beam
 
 
-def _furniture(b: Building, st: Storey, spec: dict[str, Any]) -> ifcopenshell.entity_instance:
+def _furniture(
+    b: Building, st: Storey, spec: dict[str, Any]
+) -> ifcopenshell.entity_instance:
     """{'type': 'furniture', 'kind': desk|chair|table|sofa|cabinet|shelf, 'x', 'y', 'rotation'?, sizes?}"""
     kind = spec.get("kind")
     if kind not in FURNITURE:
@@ -473,20 +595,30 @@ def _furniture(b: Building, st: Storey, spec: dict[str, Any]) -> ifcopenshell.en
     )
     item = b._create("IfcFurniture", spec.get("name") or kind.capitalize(), predefined)
     angle = math.radians(_num(spec, "rotation", 0.0, -360, 360))
-    b.place(st, item, _matrix(_num(spec, "x"), _num(spec, "y"), 0.0, angle), b.box(w, d, h))
+    b.place(
+        st, item, _matrix(_num(spec, "x"), _num(spec, "y"), 0.0, angle), b.box(w, d, h)
+    )
     return item
 
 
-def _stair(b: Building, st: Storey, spec: dict[str, Any]) -> ifcopenshell.entity_instance:
+def _stair(
+    b: Building, st: Storey, spec: dict[str, Any]
+) -> ifcopenshell.entity_instance:
     """{'type': 'stair', 'x', 'y' (start of the bottom step), 'direction': deg, 'width'?, 'going'?}
     One straight flight climbing the full storey height; risers = height / ~0.165 m."""
-    width, going = _num(spec, "width", 1.2, 0.8, 4.0), _num(spec, "going", 0.3, 0.22, 0.4)
+    width, going = (
+        _num(spec, "width", 1.2, 0.8, 4.0),
+        _num(spec, "going", 0.3, 0.22, 0.4),
+    )
     risers = max(2, round(st.height / RISER_TARGET_M))
     rise = st.height / risers
     steps = [(0.0, 0.0)]
     for i in range(risers):
         steps += [(i * going, (i + 1) * rise), ((i + 1) * going, (i + 1) * rise)]
-    steps += [(risers * going, max(0.0, (risers - 1) * rise - 0.2)), (going, 0.0)]  # soffit, 0.2 m waist
+    steps += [
+        (risers * going, max(0.0, (risers - 1) * rise - 0.2)),
+        (going, 0.0),
+    ]  # soffit, 0.2 m waist
     stair = b._create("IfcStair", spec.get("name") or "Stair", "STRAIGHT_RUN_STAIR")
     a = math.radians(_num(spec, "direction", 0.0, -360, 360))
     m = np.eye(4)

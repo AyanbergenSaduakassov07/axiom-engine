@@ -25,14 +25,27 @@ def test_agent_proposes_and_only_the_token_holder_approves(tmp_path):
             return tools, made.data
 
     tools, made = asyncio.run(agent())
-    assert tools == {"list_projects", "model_query", "propose_change", "proposal_status", "check_proposal"}
+    assert tools == {
+        "list_projects",
+        "model_query",
+        "propose_change",
+        "proposal_status",
+        "check_proposal",
+    }
 
     http = TestClient(create_app(store, "secret"))
     url = f"/api/proposals/{made['proposal_id']}/approve"
     body = {"digest": store.proposal(made["proposal_id"])["digest"]}
     assert http.post(url, json=body).status_code == 401
-    assert http.post(url, json=body, headers={"x-axiom-token": "wrong"}).status_code == 401
+    assert (
+        http.post(url, json=body, headers={"x-axiom-token": "wrong"}).status_code == 401
+    )
     assert store.project(pid)["head"] == 0
-    assert http.post(url, json=body, headers={"x-axiom-token": "secret"}).status_code == 200
+    assert (
+        http.post(url, json=body, headers={"x-axiom-token": "secret"}).status_code
+        == 200
+    )
     assert store.project(pid)["head"] == 1
-    assert http.get("/api/projects", headers={"host": "evil.example"}).status_code == 400
+    assert (
+        http.get("/api/projects", headers={"host": "evil.example"}).status_code == 400
+    )

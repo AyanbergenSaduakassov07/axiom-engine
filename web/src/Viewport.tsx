@@ -74,12 +74,13 @@ type Props = {
   view: View
   fit: number
   nav: Nav
+  theme: 'light' | 'dark'
   hidden: Set<string>
   selected: string
   onSelect: (id: string) => void
 }
 
-export default function Viewport({ model, before, diff, view, fit, nav, hidden, selected, onSelect }: Props) {
+export default function Viewport({ model, before, diff, view, fit, nav, theme, hidden, selected, onSelect }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const state = useRef<{ scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; content: THREE.Group; draw: () => void } | null>(null)
   const pick = useRef(onSelect)
@@ -98,12 +99,9 @@ export default function Viewport({ model, before, diff, view, fit, nav, hidden, 
     camera.up.set(0, 0, 1) // Z is up, as in AutoCAD, Revit and Blender
     const controls = new OrbitControls(camera, renderer.domElement)
     const content = new THREE.Group()
-    const grid = new THREE.GridHelper(60, 60, 0x3a3e38, 0x262925)
-    grid.rotateX(Math.PI / 2)
-    grid.position.z = -0.3
     const sun = new THREE.DirectionalLight(0xffffff, 1.6)
     sun.position.set(8, -12, 20)
-    scene.add(grid, new THREE.AxesHelper(1.5), new THREE.HemisphereLight(0xffffff, 0x333333, 1.4), sun, content)
+    scene.add(new THREE.AxesHelper(1.5), new THREE.HemisphereLight(0xffffff, 0x333333, 1.4), sun, content)
     const draw = () => renderer.render(scene, camera)
     controls.addEventListener('change', draw)
     const resize = new ResizeObserver(() => {
@@ -141,6 +139,21 @@ export default function Viewport({ model, before, diff, view, fit, nav, hidden, 
       RIGHT: THREE.MOUSE.PAN,
     }
   }, [nav])
+
+  useEffect(() => {
+    const { scene, draw } = state.current!
+    const dark = theme === 'dark'
+    scene.background = new THREE.Color(dark ? 0x121412 : 0xffffff)
+    const grid = new THREE.GridHelper(60, 60, dark ? 0x3a3e38 : 0xc5c3ba, dark ? 0x262925 : 0xe4e2db)
+    grid.rotateX(Math.PI / 2)
+    grid.position.z = -0.3
+    scene.add(grid)
+    draw()
+    return () => {
+      scene.remove(grid)
+      grid.dispose()
+    }
+  }, [theme])
 
   const signature = JSON.stringify([model, diff, [...hidden], selected])
   useEffect(() => {

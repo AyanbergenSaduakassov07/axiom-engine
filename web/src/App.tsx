@@ -1,12 +1,26 @@
 import '@fontsource-variable/geist'
 import '@fontsource-variable/geist-mono'
 import { useCallback, useEffect, useState } from 'react'
-import { get, request, type Element, type Model, type Project, type Proposal } from './api'
+import { get, request, type Project } from './api'
+import Card from './Card'
 import Harness from './Harness'
-import Plan from './Plan'
+import Icon, { type IconName } from './Icon'
+import Plan, { type Tool } from './Plan'
 import Viewport, { type Nav, type View } from './Viewport'
 
 type Summary = { id: string; name: string }
+type Theme = 'light' | 'dark'
+
+const TOOLS: { tool: Tool; label: string; keys: string; icon: IconName }[] = [
+  { tool: 'select', label: 'Select', keys: 'Esc', icon: 'select' },
+  { tool: 'wall', label: 'Wall', keys: 'WA', icon: 'wall' },
+  { tool: 'door', label: 'Door', keys: 'DR', icon: 'door' },
+  { tool: 'window', label: 'Window', keys: 'WN', icon: 'window' },
+]
+const TYPES = ['wall', 'door', 'window', 'slab', 'roof', 'space']
+
+const startTheme = (): Theme =>
+  (localStorage.getItem('axiom-theme') as Theme) ?? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
 
 export default function App() {
   const [projects, setProjects] = useState<Summary[]>([])
@@ -18,27 +32,20 @@ export default function App() {
   const [showAfter, setShowAfter] = useState(true)
   const [pinned, setPinned] = useState('')
   const [view, setView] = useState<View>('iso')
-  const [plan, setPlan] = useState(false)
+  const [plan, setPlan] = useState(true)
+  const [tool, setTool] = useState<Tool>('select')
   const [fit, setFit] = useState(0)
+  const [cursor, setCursor] = useState('')
   const [nav, setNav] = useState<Nav>(() => (localStorage.getItem('axiom-nav') as Nav) ?? 'cad')
+  const [theme, setTheme] = useState<Theme>(startTheme)
   const [hidden, setHidden] = useState(new Set<string>())
   const [picked, setPicked] = useState('')
+  const [activeLevel, setActiveLevel] = useState('')
 
   useEffect(() => {
-    // view keys as in Blender (1 front, 3 right, 7 top); F fits, Esc clears the selection
-    const keys = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest('input, textarea, select') || e.metaKey || e.ctrlKey) return
-      const next = ({ '1': 'front', '3': 'right', '7': 'top', '0': 'iso' } as const)[e.key as '1']
-      if (next) {
-        setPlan(false)
-        setView(next)
-      }
-      if (e.key === 'f') setFit((n) => n + 1)
-      if (e.key === 'Escape') setPicked('')
-    }
-    addEventListener('keydown', keys)
-    return () => removeEventListener('keydown', keys)
-  }, [])
+    document.documentElement.dataset.theme = theme
+    localStorage.setItem('axiom-theme', theme)
+  }, [theme])
 
   const refresh = useCallback(async () => {
     const list = await get<Summary[]>('/projects')
@@ -49,8 +56,9 @@ export default function App() {
 
   const run = (action: () => Promise<unknown>) =>
     action()
-      .then(refresh)
       .then(() => setError(''))
+      .catch((e: Error) => setError(e.message))
+      .then(refresh)
       .catch((e: Error) => setError(e.message))
 
   useEffect(() => {
@@ -71,6 +79,32 @@ export default function App() {
   const waiting = pending.find((p) => p.id === pinned) ?? pending.at(-1)
   if (waiting && waiting.id !== pinned) setPinned(waiting.id)
 
+  const preview = Boolean(waiting && showAfter)
+  const shown = preview ? waiting!.result : (project?.model ?? { elements: {} })
+  const elements = Object.entries(shown.elements)
+  const levels = elements.filter(([, el]) => el.type === 'level')
+  const level = levels.some(([id]) => id === activeLevel) ? activeLevel : (levels[0]?.[0] ?? '')
+  const selection = shown.elements[picked]
+
+  /** Hand edits go through the same validation and log as agent proposals. */
+  const edit = (operation: Record<string, unknown>) => {
+    if (!project) return
+    if (waiting) return setError('Approve or reject the waiting proposal before drawing.')
+    const operations = level ? [operation] : [{ op: 'level.create', id: 'L1' }, { ...operation, level: 'L1' }]
+    run(() => request(`/projects/${project.id}/edit`, { base: project.head, operations }))
+  }
+
+  const remove = () => {
+    if (!selection || selection.type === 'level') return
+    const hosted = elements.filter(([, el]) => el.wall === picked).map(([id]) => id)
+    if (!project || waiting) return setError('Approve or reject the waiting proposal before drawing.')
+    const operations = [...hosted, picked].map((id) => ({ op: 'element.delete', id }))
+    run(() => request(`/projects/${project.id}/edit`, { base: project.head, operations }))
+    setPicked('')
+  }
+
+  const undo = () => project?.head && run(() => request(`/projects/${project.id}/undo`, { head: project.head }))
+
   const download = async () => {
     const blob = await (await request(`/projects/${project!.id}/ifc`)).blob()
     const link = document.createElement('a')
@@ -80,18 +114,45 @@ export default function App() {
     URL.revokeObjectURL(link.href)
   }
 
-  const preview = waiting && showAfter
-  const shown = preview ? waiting.result : (project?.model ?? { elements: {} })
-  const elements = Object.entries(shown.elements)
-  const selection = shown.elements[picked]
-  const toggle = (type: string) => setHidden((h) => new Set(h.has(type) ? [...h].filter((t) => t !== type) : [...h, type]))
+  useEffect(() => {
+    // Revit two-letter tool keys, Blender view keys, Delete and Cmd/Ctrl+Z
+    let typed = ''
+    const keys = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest('input, textarea, select')) return
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault()
+        undo()
+        return
+      }
+      if (e.metaKey || e.ctrlKey) return
+      typed = (typed + e.key.toLowerCase()).slice(-2)
+      const next = TOOLS.find((t) => t.keys.toLowerCase() === typed)
+      if (next) {
+        setTool(next.tool)
+        setPlan(true)
+      }
+      const angle = ({ '1': 'front', '3': 'right', '7': 'top', '0': 'iso' } as const)[e.key as '1']
+      if (angle) {
+        setPlan(false)
+        setView(angle)
+      }
+      if (e.key === 'f') setFit((n) => n + 1)
+      if (e.key === 'Delete' || e.key === 'Backspace') remove()
+      if (e.key === 'Escape') {
+        setPicked('')
+        setTool('select')
+      }
+    }
+    addEventListener('keydown', keys)
+    return () => removeEventListener('keydown', keys)
+  })
 
   return (
     <div className="app">
       <header className="titlebar">
-        <svg viewBox="0 0 64 64" width="22" height="22" aria-hidden="true">
+        <svg viewBox="0 0 64 64" width="20" height="20" aria-hidden="true">
           <path d="M32 6 54.5 19 32 32 9.5 19Z" fill="#ff5b1f" />
-          <path d="M9.5 19 32 32v26L9.5 45Z" fill="#eceae4" />
+          <path d="M9.5 19 32 32v26L9.5 45Z" fill="currentColor" />
           <path d="M32 32 54.5 19v26L32 58Z" fill="#8a8c86" />
         </svg>
         <strong>Axiom Agents</strong>
@@ -112,133 +173,174 @@ export default function App() {
             })
           }}
         >
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="New project name" aria-label="New project name" required maxLength={80} />
-          <button>New</button>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="New project" aria-label="New project name" required maxLength={80} />
+          <button aria-label="Create project">
+            <Icon name="plus" size={14} />
+          </button>
         </form>
+        <span className="spacer" />
+        <button disabled={!project?.head} onClick={() => run(download)}>
+          <Icon name="export" size={15} /> Export IFC
+        </button>
+        <button aria-label={theme === 'dark' ? 'Light theme' : 'Dark theme'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
+          <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={15} />
+        </button>
       </header>
 
       <div className="ribbon" role="toolbar" aria-label="Tools">
-        <div role="group" aria-label="View">
-          {(['iso', 'top', 'front', 'right'] as const).map((v) => (
-            <button key={v} aria-pressed={!plan && view === v} onClick={() => (setPlan(false), setView(v), setFit((n) => n + 1))}>
-              {{ iso: '3D', top: 'Top', front: 'Front', right: 'Right' }[v]}
+        <div role="group" aria-label="Build">
+          {TOOLS.map((t) => (
+            <button key={t.tool} className="big" aria-pressed={tool === t.tool} title={`${t.label} (${t.keys})`} onClick={() => (setTool(t.tool), setPlan(true))}>
+              <Icon name={t.icon} size={22} />
+              {t.label}
             </button>
           ))}
-          <button aria-pressed={plan} onClick={() => setPlan(true)}>
-            Plan
+          <small>Build</small>
+        </div>
+        <div role="group" aria-label="Modify">
+          <button className="big" title="Delete (Del)" disabled={!selection} onClick={remove}>
+            <Icon name="trash" size={22} />
+            Delete
           </button>
-          <button onClick={() => setFit((n) => n + 1)}>Zoom extents</button>
-        </div>
-        <div role="group" aria-label="Visibility">
-          {['wall', 'door', 'window', 'slab', 'roof', 'space'].map((type) => (
-            <button key={type} aria-pressed={!hidden.has(type)} onClick={() => toggle(type)}>
-              {type}s
-            </button>
-          ))}
-        </div>
-        <div role="group" aria-label="File">
-          <button disabled={!project?.head} onClick={() => run(() => request(`/projects/${project!.id}/undo`, { head: project!.head }))}>
+          <button className="big" title="Undo (Cmd Z)" disabled={!project?.head} onClick={undo}>
+            <Icon name="undo" size={22} />
             Undo
           </button>
-          <button disabled={!project?.head} onClick={() => run(download)}>
-            Export IFC
+          <small>Modify</small>
+        </div>
+        <div role="group" aria-label="View">
+          <button className="big" aria-pressed={plan} onClick={() => setPlan(true)}>
+            <Icon name="plan" size={22} />
+            Plan
           </button>
+          <button className="big" aria-pressed={!plan} onClick={() => setPlan(false)}>
+            <Icon name="cube" size={22} />
+            3D
+          </button>
+          <button className="big" title="Zoom extents (F)" onClick={() => setFit((n) => n + 1)}>
+            <Icon name="fit" size={22} />
+            Extents
+          </button>
+          <small>View</small>
+        </div>
+        <div role="group" aria-label="Visibility" className="layers">
+          {TYPES.map((type) => (
+            <label key={type}>
+              <input type="checkbox" checked={!hidden.has(type)} onChange={() => setHidden((h) => new Set(h.has(type) ? [...h].filter((t) => t !== type) : [...h, type]))} />
+              {type}s
+            </label>
+          ))}
+          <small>Visibility</small>
         </div>
       </div>
 
       <nav aria-label="Project browser">
         <div className="panel-title">Project browser</div>
         <ul className="tree">
-          {elements
-            .filter(([, el]) => el.type === 'level')
-            .map(([level, info]) => (
-              <li key={level}>
-                <details open>
-                  <summary>{info.name ?? level}</summary>
-                  <ul>
-                    {elements
-                      .filter(([, el]) => (el.level ?? shown.elements[el.wall ?? '']?.level) === level)
-                      .map(([id, el]) => (
-                        <li key={id}>
-                          <button aria-current={id === picked} onClick={() => setPicked(id)}>
-                            <span className="kind">{el.type}</span> {el.name ?? id}
-                          </button>
-                        </li>
-                      ))}
-                  </ul>
-                </details>
-              </li>
-            ))}
+          {levels.map(([id, info]) => (
+            <li key={id}>
+              <details open={id === level}>
+                <summary className={id === level ? 'active' : ''} onClick={() => setActiveLevel(id)}>
+                  {info.name ?? id}
+                </summary>
+                <ul>
+                  {elements
+                    .filter(([, el]) => (el.level ?? shown.elements[el.wall ?? '']?.level) === id)
+                    .map(([child, el]) => (
+                      <li key={child}>
+                        <button aria-current={child === picked} onClick={() => (setPicked(child), setActiveLevel(id))}>
+                          <span className="kind">{el.type}</span> {el.name ?? child}
+                        </button>
+                      </li>
+                    ))}
+                </ul>
+              </details>
+            </li>
+          ))}
         </ul>
+        <div className="panel-title">Properties</div>
+        {selection ? (
+          <dl>
+            <dt>id</dt>
+            <dd>{picked}</dd>
+            {Object.entries(selection).map(([key, value]) => (
+              <div key={key}>
+                <dt>{key}</dt>
+                <dd>{typeof value === 'object' ? JSON.stringify(value) : String(value)}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <p className="muted pad">Nothing selected.</p>
+        )}
         <div className="panel-title">History</div>
         <ol className="history">
           {project?.revisions.map((r) => (
             <li key={r.number} aria-current={r.number === project.head} title={r.note}>
-              <strong>Rev {r.number}</strong> <span>{r.note}</span>
+              <strong>{r.number}</strong> <span>{r.note}</span>
             </li>
           ))}
         </ol>
       </nav>
 
       <main>
-        {waiting && (
-          <div className="compare" role="group" aria-label="Before or after">
-            <button aria-pressed={!showAfter} onClick={() => setShowAfter(false)}>
-              Before
+        <div className="viewtabs" role="tablist" aria-label="Views">
+          <button role="tab" aria-selected={plan} onClick={() => setPlan(true)}>
+            Plan {level}
+          </button>
+          {(['iso', 'top', 'front', 'right'] as const).map((v) => (
+            <button key={v} role="tab" aria-selected={!plan && view === v} onClick={() => (setPlan(false), setView(v), setFit((n) => n + 1))}>
+              {{ iso: '3D', top: 'Top', front: 'Front', right: 'Right' }[v]}
             </button>
-            <button aria-pressed={showAfter} onClick={() => setShowAfter(true)}>
-              After
-            </button>
-          </div>
-        )}
-        {plan ? (
-          <div className="sheet">
-            <Plan model={shown} before={project?.model} diff={preview ? waiting.diff : undefined} />
-          </div>
-        ) : (
-          <Viewport model={shown} before={project?.model} diff={preview ? waiting.diff : undefined} view={view} fit={fit} nav={nav} hidden={hidden} selected={picked} onSelect={setPicked} />
-        )}
+          ))}
+          {waiting && (
+            <span className="compare" role="group" aria-label="Before or after">
+              <button aria-pressed={!showAfter} onClick={() => setShowAfter(false)}>
+                Before
+              </button>
+              <button aria-pressed={showAfter} onClick={() => setShowAfter(true)}>
+                After
+              </button>
+            </span>
+          )}
+        </div>
+        <div className="canvas">
+          {plan ? (
+            <Plan key={project?.id} model={shown} before={project?.model} diff={preview ? waiting!.diff : undefined} level={level} tool={tool} fit={fit} hidden={hidden} selected={picked} onSelect={setPicked} onDraw={edit} onCursor={setCursor} />
+          ) : (
+            <Viewport model={shown} before={project?.model} diff={preview ? waiting!.diff : undefined} view={view} fit={fit} nav={nav} theme={theme} hidden={hidden} selected={picked} onSelect={setPicked} />
+          )}
+          {error && (
+            <p role="alert" className="toast">
+              {error} <button onClick={() => setError('')}>Dismiss</button>
+            </p>
+          )}
+        </div>
       </main>
 
       <aside>
-        {error && <p role="alert">{error}</p>}
-        {waiting ? (
-          <>
-            <Card proposal={waiting} before={project!.model} head={project!.head} run={run} />
-            {pending.length > 1 && (
-              <button onClick={() => setPinned(pending[(pending.indexOf(waiting) + 1) % pending.length].id)}>
-                Next proposal ({pending.length} waiting)
-              </button>
-            )}
-          </>
-        ) : (
-          <section>
-            <div className="panel-title">Properties</div>
-            {selection ? (
-              <dl>
-                <dt>id</dt>
-                <dd>{picked}</dd>
-                {Object.entries(selection).map(([key, value]) => (
-                  <div key={key}>
-                    <dt>{key}</dt>
-                    <dd>{typeof value === 'object' ? JSON.stringify(value) : String(value)}</dd>
-                  </div>
-                ))}
-              </dl>
-            ) : (
-              <p className="muted">Select an element in the view or the project browser.</p>
-            )}
-          </section>
-        )}
-        <Harness projectId={project?.id ?? ''} command={command} />
+        <Harness projectId={project?.id ?? ''} command={command} selection={picked}>
+          {waiting && (
+            <>
+              <Card proposal={waiting} before={project!.model} head={project!.head} run={run} />
+              {pending.length > 1 && (
+                <button onClick={() => setPinned(pending[(pending.indexOf(waiting) + 1) % pending.length].id)}>
+                  Next proposal ({pending.length} waiting)
+                </button>
+              )}
+            </>
+          )}
+        </Harness>
       </aside>
 
       <footer className="statusbar">
-        <span>{project ? `Revision ${project.head}` : 'No project'}</span>
-        <span>{waiting ? 'Proposal waiting for review' : 'No change waiting'}</span>
-        <span>{elements.length} elements</span>
-        <span>Units: m</span>
-        <span className="hint">1 front · 3 right · 7 top · 0 3D · F fit · Esc deselect</span>
+        <span className="coords">{plan ? cursor : ''}</span>
+        <span>
+          {tool === 'wall' ? 'Click to place wall points. Shift locks ortho, double-click or Esc ends.' : tool === 'select' ? 'Click to select.' : `Click a wall to place a ${tool}.`}
+        </span>
+        <span className="spacer" />
+        <span>Revision {project?.head ?? '-'}</span>
+        <span>Snap 0.1 m</span>
         <label>
           Mouse{' '}
           <select
@@ -254,112 +356,5 @@ export default function App() {
         </label>
       </footer>
     </div>
-  )
-}
-
-type CheckResult = {
-  status: string
-  reason?: string
-  note: string
-  rules?: number
-  counts?: Record<string, number>
-  total_findings?: number
-  findings?: { rule: string; status: string; element: string | null; message: string }[]
-}
-
-function Checks({ proposalId }: { proposalId: string }) {
-  const [use, setUse] = useState('residential')
-  const [state, setState] = useState<{ id: string; busy?: boolean; result?: CheckResult; error?: string }>({ id: proposalId })
-  const current = state.id === proposalId ? state : { id: proposalId }
-  const start = () => {
-    setState({ id: proposalId, busy: true })
-    get<CheckResult>(`/proposals/${proposalId}/checks?use=${use}`)
-      .then((result) => setState({ id: proposalId, result }))
-      .catch((e: Error) => setState({ id: proposalId, error: e.message }))
-  }
-  const result = current.result
-  return (
-    <div className="checks">
-      <label>
-        Building use{' '}
-        <select value={use} onChange={(e) => setUse(e.target.value)}>
-          {['residential', 'school', 'preschool', 'healthcare', 'public', 'administrative', 'multifunctional'].map((u) => (
-            <option key={u}>{u}</option>
-          ))}
-        </select>
-      </label>{' '}
-      <button type="button" disabled={current.busy} onClick={start}>
-        {current.busy ? 'Checking…' : 'Check Kazakh norms'}
-      </button>
-      {!result && <p className="muted">Norms not checked.</p>}
-      {current.error && <p role="alert">{current.error}</p>}
-      {result && (
-        <>
-          <p>
-            {result.status === 'done'
-              ? `${result.rules} rules: ${result.total_findings} problems, ${result.counts?.pass ?? 0} passed, ${result.counts?.insufficient_data ?? 0} need data, ${result.counts?.not_evaluated ?? 0} not evaluated.`
-              : `Not checked: ${result.reason}`}
-          </p>
-          <ul>
-            {result.findings?.map((f, i) => (
-              <li key={i}>
-                <strong>{f.status}</strong> {f.element} {f.rule.replace('KZ-NORM-', '')}: {f.message}
-              </li>
-            ))}
-          </ul>
-          <p className="muted">{result.note}</p>
-        </>
-      )}
-    </div>
-  )
-}
-
-const describe = (el: Element) =>
-  Object.entries(el)
-    .filter(([key]) => key !== 'type')
-    .map(([key, value]) => `${key} ${JSON.stringify(value)}`)
-    .join(', ')
-
-function changes(before: Element, after: Element) {
-  const keys = new Set([...Object.keys(before), ...Object.keys(after)]) as Set<keyof Element>
-  return [...keys]
-    .filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]))
-    .map((k) => `${k}: ${JSON.stringify(before[k]) ?? 'unset'} → ${JSON.stringify(after[k]) ?? 'unset'}`)
-    .join('; ')
-}
-
-function Card({ proposal, before, head, run }: { proposal: Proposal; before: Model; head: number; run: (a: () => Promise<unknown>) => void }) {
-  const stale = proposal.base !== head
-  return (
-    <section className="card">
-      <h2>Proposal: not applied</h2>
-      {proposal.note && <p>{proposal.note}</p>}
-      {(['added', 'changed', 'removed'] as const).map((kind) =>
-        proposal.diff[kind].length ? (
-          <details key={kind} open={kind !== 'added'}>
-            <summary>
-              {proposal.diff[kind].length} {kind}
-            </summary>
-            <ul>
-              {proposal.diff[kind].map((id) => {
-                const el = (kind === 'removed' ? before : proposal.result).elements[id]
-                return (
-                  <li key={id}>
-                    <strong>{id}</strong> ({el.type}){' '}
-                    {kind === 'changed' ? changes(before.elements[id], el) : describe(el)}
-                  </li>
-                )
-              })}
-            </ul>
-          </details>
-        ) : null,
-      )}
-      <Checks proposalId={proposal.id} />
-      {stale && <p>Out of date: the model changed.</p>}
-      <button className="primary" disabled={stale} onClick={() => run(() => request(`/proposals/${proposal.id}/approve`, { digest: proposal.digest }))}>
-        Approve
-      </button>
-      <button onClick={() => run(() => request(`/proposals/${proposal.id}/reject`, {}))}>Reject</button>
-    </section>
   )
 }

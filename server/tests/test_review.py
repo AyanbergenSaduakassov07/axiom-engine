@@ -22,18 +22,32 @@ def ifc(store, pid):
 
 def test_levels_stack_in_creation_order_with_names_and_stable_ids(store):
     pid = store.create_project("H")
-    approve(store, pid, 0, [{"op": "level.create", "id": "ground", "height": 4},
-                            {"op": "level.create", "id": "first"}])
+    approve(
+        store,
+        pid,
+        0,
+        [
+            {"op": "level.create", "id": "ground", "height": 4},
+            {"op": "level.create", "id": "first"},
+        ],
+    )
     a, b = ifc(store, pid), ifc(store, pid)
     levels = {s.Name: s.Elevation for s in a.by_type("IfcBuildingStorey")}
     assert levels == {"ground": 0, "first": 4}
     for cls in ("IfcProject", "IfcBuildingStorey"):
-        assert [e.GlobalId for e in a.by_type(cls)] == [e.GlobalId for e in b.by_type(cls)]
+        assert [e.GlobalId for e in a.by_type(cls)] == [
+            e.GlobalId for e in b.by_type(cls)
+        ]
 
 
 def test_wall_names_export(store):
     pid = built(store)
-    approve(store, pid, 1, [{"op": "property.set", "id": "mid", "name": "name", "value": "Core wall"}])
+    approve(
+        store,
+        pid,
+        1,
+        [{"op": "property.set", "id": "mid", "name": "name", "value": "Core wall"}],
+    )
     assert "Core wall" in [w.Description for w in ifc(store, pid).by_type("IfcWall")]
 
 
@@ -49,26 +63,46 @@ def test_altered_stored_proposal_is_refused(store):
 
 def test_moving_a_joined_wall_keeps_openings_in_place(store):
     pid = built(store)
-    p = store.propose(pid, 1, [{"op": "wall.move", "id": "west", "dx": -1, "dy": 0}], "agent")
+    p = store.propose(
+        pid, 1, [{"op": "wall.move", "id": "west", "dx": -1, "dy": 0}], "agent"
+    )
     assert p["result"]["elements"]["w1"]["offset"] == 2
     assert "w1" in p["diff"]["changed"]
 
 
 def test_wall_move_does_not_drag_near_misses():
-    doc = model.apply(model.empty(), [
-        {"op": "level.create", "id": "L"},
-        {"op": "wall.create", "id": "long", "level": "L", "start": [0, 0], "end": [20, 0]},
-        {"op": "wall.create", "id": "near", "level": "L", "start": [10, 0.09], "end": [10, 3]},
-    ])
+    doc = model.apply(
+        model.empty(),
+        [
+            {"op": "level.create", "id": "L"},
+            {
+                "op": "wall.create",
+                "id": "long",
+                "level": "L",
+                "start": [0, 0],
+                "end": [20, 0],
+            },
+            {
+                "op": "wall.create",
+                "id": "near",
+                "level": "L",
+                "start": [10, 0.09],
+                "end": [10, 3],
+            },
+        ],
+    )
     moved = model.apply(doc, [{"op": "wall.move", "id": "long", "dx": 0, "dy": -1}])
     assert moved["elements"]["near"]["start"] == [10, 0.09]
 
 
-@pytest.mark.parametrize("points", [[[0, 0]] * 3, [[0, 0], [1, 0], [2, 0]],
-                                    [[0, 0], [2, 2], [2, 0], [0, 2]]])
+@pytest.mark.parametrize(
+    "points", [[[0, 0]] * 3, [[0, 0], [1, 0], [2, 0]], [[0, 0], [2, 2], [2, 0], [0, 2]]]
+)
 def test_degenerate_outlines_are_refused(points):
-    ops = [{"op": "level.create", "id": "L"},
-           {"op": "slab.create", "id": "s", "level": "L", "points": points}]
+    ops = [
+        {"op": "level.create", "id": "L"},
+        {"op": "slab.create", "id": "s", "level": "L", "points": points},
+    ]
     with pytest.raises(model.OperationError, match="outline"):
         model.apply(model.empty(), ops)
 

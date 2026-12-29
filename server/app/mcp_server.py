@@ -52,7 +52,9 @@ def create_server(store: Store) -> FastMCP:
         return {"head": p["head"], "elements": p["model"]["elements"]}
 
     @mcp.tool
-    def propose_change(project_id: str, base: int, operations: list[dict], note: str = "") -> dict:
+    def propose_change(
+        project_id: str, base: int, operations: list[dict], note: str = ""
+    ) -> dict:
         """Propose operations on revision `base`. Nothing changes until the human approves.
 
         Operation list and fields are in this server's instructions.
