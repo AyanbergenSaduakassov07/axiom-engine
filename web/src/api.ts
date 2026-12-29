@@ -49,9 +49,9 @@ export async function request(path: string, body?: unknown): Promise<Response> {
     method: body === undefined ? 'GET' : 'POST',
     headers: {
       'x-axiom-token': sessionStorage.getItem('axiom-token') ?? '',
-      'content-type': 'application/json',
+      'content-type': body instanceof Blob ? 'application/octet-stream' : 'application/json',
     },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body),
   })
   if (!response.ok) {
     const problem = await response.json().catch(() => ({}))

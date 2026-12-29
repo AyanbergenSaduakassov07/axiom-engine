@@ -21,7 +21,7 @@ Written by the AI that built the app, reading it as a civil engineer and as an A
 | No sections, elevations with dimensions, or title block | Medium | Open |
 | Walls have no layers or materials; no quantities schedule | Medium | Open |
 | No redo | Medium | Fixed |
-| Cannot import IFC or DXF | High for real projects | Open |
+| Cannot import IFC or DXF | High for real projects | Fixed, as a proposal to review (title bar, Import). Limits: straight walls, extruded IFC bodies only (no BRep or mapped geometry); DXF goes on one new level and needs named layers; 500 changes per file |
 | Norm checks are draft rules and mostly "not evaluated" on small models | High | Open: needs model data and an engineer to verify rules |
 
 ## AI engineer
@@ -44,5 +44,4 @@ Written by the AI that built the app, reading it as a civil engineer and as an A
 ## Next, in order
 1. Beams and stairs; rotate, mirror, offset and trim; IfcGrid in the IFC file.
 2. An evaluation set of building tasks with automatic checks.
-3. IFC and DXF import.
-4. Norm data the rules need, verified by an engineer.
+3. Norm data the rules need, verified by an engineer.
