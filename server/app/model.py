@@ -16,13 +16,14 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 TOL = 0.001
 MAX_OPERATIONS = 500
 MAX_ELEMENTS = 5000
+MAX_COORD = 300  # metres from the origin
 MAX_RISER = 0.19
 GOING = (0.22, 0.4)
 # allowed width per element type, the same limits as the create operations and the IFC writer
 WIDTHS = {"door": (0.3, 6), "window": (0.3, 6), "column": (0.1, 3), "beam": (0.1, 2), "stair": (0.8, 4)}  # fmt: skip
 
 Id = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
-Coord = Annotated[float, Field(ge=-300, le=300, allow_inf_nan=False)]
+Coord = Annotated[float, Field(ge=-MAX_COORD, le=MAX_COORD, allow_inf_nan=False)]
 Point = tuple[Coord, Coord]
 Polygon = Annotated[list[Point], Field(min_length=3, max_length=100)]
 
@@ -209,7 +210,7 @@ EDITABLE = {
 class ElementSet(Op):
     op: Literal["element.set"]
     id: Id
-    thickness: float | None = Field(None, ge=0.05, le=1.5)
+    thickness: float | None = Field(None, ge=0.05, le=2)
     height: float | None = Field(None, ge=0.3, le=12)
     width: float | None = Field(None, ge=0.1, le=6)
     offset: float | None = Field(None, ge=0, le=300)
@@ -246,6 +247,17 @@ Operation = Annotated[
     Field(discriminator="op"),
 ]
 _OPERATIONS = TypeAdapter(list[Operation])
+# element.set is held to the same limits as the operation that made the element
+CREATE: dict[str, type[Op]] = {
+    "wall": WallCreate,
+    "slab": SlabCreate,
+    "roof": SlabCreate,
+    "door": DoorCreate,
+    "window": WindowCreate,
+    "column": ColumnCreate,
+    "beam": BeamCreate,
+    "stair": StairCreate,
+}
 
 
 def empty() -> dict[str, Any]:
@@ -347,7 +359,9 @@ def apply(doc: dict[str, Any], operations: list[dict[str, Any]]) -> dict[str, An
                 or not set(values) <= EDITABLE.get(el["type"], set())
             ):
                 raise OperationError(f"element.set: '{op.id}' has no such dimension")
-            elements[op.id] = {**el, **values}
+            merged = {**el, **values}
+            _check_dimensions(op.id, merged)
+            elements[op.id] = merged
         elif isinstance(op, PropertySet):
             el = elements.get(op.id)
             if el is None or (op.name == "fire_rating" and el["type"] != "door"):
@@ -360,6 +374,19 @@ def apply(doc: dict[str, Any], operations: list[dict[str, Any]]) -> dict[str, An
             elements[op.id] = {"type": op.op.split(".")[0], **data}
     _check(elements)
     return {"elements": elements}
+
+
+def _check_dimensions(eid: str, el: dict[str, Any]) -> None:
+    model = CREATE[el["type"]]
+    # name, angle and fire_rating are added later and are not part of a create operation
+    data = {k: v for k, v in el.items() if k in model.model_fields}
+    try:
+        model.model_validate({**data, "id": eid, "op": f"{el['type']}.create"})
+    except ValidationError as exc:
+        err = exc.errors()[0]
+        raise OperationError(
+            f"element.set: '{eid}' {err['loc'][0]}: {err['msg']}"
+        ) from exc
 
 
 def _movable(elements: dict[str, Any], op: Any) -> dict[str, Any]:
@@ -375,10 +402,7 @@ def _mapped(el: dict[str, Any], to: Callable[[Any], list[float]]) -> dict[str, A
     """The element with every point of it passed through `to`."""
 
     def point(p: Any) -> list[float]:
-        out = [round(v, 4) + 0.0 for v in to(p)]  # + 0.0 turns -0.0 into 0.0
-        if max(map(abs, out)) > 300:
-            raise OperationError("the element would leave the 300 m model area")
-        return out
+        return [round(v, 4) + 0.0 for v in to(p)]  # + 0.0 turns -0.0 into 0.0
 
     result = {k: point(v) if k in ("start", "end", "at") else v for k, v in el.items()}
     if "points" in el:
@@ -404,6 +428,8 @@ def _add_copy(
     """Add `result` as op.new_id; a copied wall or slab keeps its openings."""
     if not op.new_id or op.new_id in elements:
         raise OperationError(f"{op.op}: give a new_id that is not used")
+    if result["type"] == "grid":
+        result["name"] = _free_axis_name(elements, result["name"])
     elements[op.new_id] = result
     hosted = [
         (host, v)
@@ -411,11 +437,29 @@ def _add_copy(
         for host in ("wall", "slab")
         if v.get(host) == op.id
     ]
-    for index, (host, opening) in enumerate(hosted):
-        name = f"{op.new_id}_o{index}"
-        if name in elements:
-            raise OperationError(f"{op.op}: id '{name}' is already used")
+    numbers = itertools.count()
+    for host, opening in hosted:
+        name = op.new_id
+        while name in elements:
+            suffix = f"_o{next(numbers)}"
+            name = op.new_id[: 64 - len(suffix)] + suffix  # ids stop at 64 characters
         elements[name] = {**_mapped(opening, to), host: op.new_id}
+
+
+def _letters(number: int) -> str:
+    """1 is A, 26 is Z, 27 is AA."""
+    text = ""
+    while number:
+        number, rest = divmod(number - 1, 26)
+        text = chr(65 + rest) + text
+    return text
+
+
+def _free_axis_name(elements: dict[str, Any], old: str) -> str:
+    """The first unused number for a numbered axis, else the first unused letters."""
+    used = {e.get("name") for e in elements.values() if e["type"] == "grid"}
+    names = (str(n) if old.isdigit() else _letters(n) for n in itertools.count(1))
+    return next(name for name in names if name not in used)
 
 
 def _shift(elements: dict[str, Any], op: Shift) -> None:
@@ -562,6 +606,9 @@ def _check(elements: dict[str, Any]) -> None:
     if len(elements) > MAX_ELEMENTS:
         raise OperationError(f"more than {MAX_ELEMENTS} elements")
     for eid, el in elements.items():
+        points = [el[k] for k in ("start", "end", "at") if k in el]
+        if any(abs(v) > MAX_COORD for p in (*points, *el.get("points", ())) for v in p):
+            raise OperationError(f"'{eid}': would leave the {MAX_COORD} m model area")
         if "level" in el and elements.get(el["level"], {}).get("type") != "level":
             raise OperationError(f"'{eid}': level '{el['level']}' does not exist")
         if "points" in el:

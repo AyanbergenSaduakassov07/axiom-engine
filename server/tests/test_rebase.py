@@ -8,7 +8,13 @@ from app.store import Refused
 
 
 def wall(eid, y):
-    return {"op": "wall.create", "id": eid, "level": "L1", "start": [0, y], "end": [6, y]}
+    return {
+        "op": "wall.create",
+        "id": eid,
+        "level": "L1",
+        "start": [0, y],
+        "end": [6, y],
+    }
 
 
 def door(eid, host, offset=1):
@@ -46,7 +52,9 @@ def test_only_disjoint_proposals_rebase(store):
     assert {"d1", "n1"} <= store.project(pid)["model"]["elements"].keys()
     assert store.verify_events() is None
 
-    move = store.propose(pid, 3, [{"op": "wall.move", "id": "w1", "dx": 0, "dy": 1}], "a")
+    move = store.propose(
+        pid, 3, [{"op": "wall.move", "id": "w1", "dx": 0, "dy": 1}], "a"
+    )
     late = store.propose(pid, 3, [door("d2", "w1", 3)], "a")
     approve(store, move)
     with pytest.raises(Refused, match="w1"):
@@ -65,7 +73,15 @@ def test_only_disjoint_proposals_rebase(store):
         ),
         # a corner that joined after review would be dragged along
         (
-            [{"op": "wall.create", "id": "s", "level": "L1", "start": [0, 0], "end": [0, 2]}],
+            [
+                {
+                    "op": "wall.create",
+                    "id": "s",
+                    "level": "L1",
+                    "start": [0, 0],
+                    "end": [0, 2],
+                }
+            ],
             [{"op": "wall.move", "id": "w1", "dx": 0, "dy": -1}],
         ),
         # the host wall is gone

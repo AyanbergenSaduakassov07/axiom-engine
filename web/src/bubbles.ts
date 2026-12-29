@@ -18,3 +18,8 @@ export function bubbles(axes: [Point, Point][]): Point[] {
   }
   return placed
 }
+
+/** 0 is A, 25 is Z, 26 is AA. */
+export function letters(index: number): string {
+  return (index < 26 ? '' : letters(Math.floor(index / 26) - 1)) + String.fromCharCode(65 + (index % 26))
+}

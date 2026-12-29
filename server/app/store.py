@@ -266,7 +266,10 @@ class Store:
         touched = {*p["read_set"], *written, *changes["removed"]}
         # the level and host wall of everything written must be as reviewed too
         touched |= {
-            result[k][ref] for k in written for ref in ("level", "wall") if ref in result[k]
+            result[k][ref]
+            for k in written
+            for ref in ("level", "wall")
+            if ref in result[k]
         }
         moved = sorted(k for k in touched if before.get(k) != after.get(k))
         if moved:

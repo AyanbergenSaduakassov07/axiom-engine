@@ -58,7 +58,9 @@ def test_database_without_timestamps_opens_and_keeps_its_hashes(tmp_path):
             " prev TEXT NOT NULL, hash TEXT NOT NULL)"
         )
         old = _sha("", "p", "human", "applied", "{}")
-        db.execute("INSERT INTO event VALUES(1,'p','human','applied','{}','',?)", (old,))
+        db.execute(
+            "INSERT INTO event VALUES(1,'p','human','applied','{}','',?)", (old,)
+        )
     db.close()
     store = Store(tmp_path)
     pid = approved(store)

@@ -24,7 +24,7 @@ export default function Harness({ projectId, connect, selection, children }: Pro
   const [prompt, setPrompt] = useState('')
   const [tab, setTab] = useState<'chat' | 'swarm'>('chat')
   const [provider, setProvider] = useState(() => saved('provider', 'claude'))
-  const [models, setModels] = useState<Record<string, string>>(() => ({ claude: saved('model-claude', 'sonnet'), codex: saved('model-codex', 'medium'), api: saved('model-api', '') }))
+  const [models, setModels] = useState<Record<string, string>>(() => ({ claude: saved('model-claude', 'sonnet'), codex: saved('model-codex', ''), api: saved('model-api', '') }))
   const [baseUrl, setBaseUrl] = useState(() => saved('api-url', ''))
   const [apiKey, setApiKey] = useState('') // memory only, never stored
   const [efforts, setEfforts] = useState<Record<string, string>>(() => ({ claude: saved('effort-claude', 'medium'), codex: saved('effort-codex', 'medium'), api: saved('effort-api', '') }))
@@ -61,7 +61,9 @@ export default function Harness({ projectId, connect, selection, children }: Pro
 
   const info = state.providers.find((p) => p.id === provider)
   const listed = info?.models ?? []
-  const model = models[provider] || listed[0]?.id || ''
+  // a saved model the tool no longer lists (or an old effort value) must not reach its command line
+  const known = provider === 'api' || listed.some((m) => m.id === models[provider])
+  const model = (known && models[provider]) || listed[0]?.id || ''
   const entry = listed.find((m) => m.id === model)
   const choices = provider === 'api' ? ['low', 'medium', 'high'] : (entry?.efforts ?? [])
   const effort = choices.includes(efforts[provider]) ? efforts[provider] : ''
