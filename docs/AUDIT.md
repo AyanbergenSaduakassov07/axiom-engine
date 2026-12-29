@@ -11,11 +11,11 @@ Written by the AI that built the app, reading it as a civil engineer and as an A
 | No sizes for the active tool | High | Fixed: options bar |
 | Could not add a level | High | Fixed (stacked in creation order) |
 | No midpoint snap | Medium | Fixed |
-| No axis grid (A, B, 1, 2), which every construction drawing starts from | High | Fixed on the plan and DXF; not in the IFC file yet |
+| No axis grid (A, B, 1, 2), which every construction drawing starts from | High | Fixed on the plan, DXF and IFC (IfcGrid, needs at least two axes) |
 | No columns | High | Fixed, in plan, 3D, IFC and DXF |
-| No beams, stairs, openings in slabs | High | Open |
+| No beams, stairs, openings in slabs | High | Beams and straight stairs fixed, in plan, 3D, IFC and DXF; slab openings still open |
 | No move or copy | High | Fixed |
-| No rotate, mirror, offset, trim | Medium | Open |
+| No rotate, mirror, offset, trim | Medium | Rotate and mirror fixed; offset and trim open. A mirrored door swings to the mirrored side but hinges on the other jamb |
 | No rooms, slabs or roofs drawn by hand (agents only) | Medium | Open |
 | No measure tool | Medium | Fixed |
 | No sections, elevations with dimensions, or title block | Medium | Open |
@@ -44,7 +44,7 @@ Written by the AI that built the app, reading it as a civil engineer and as an A
 | No evaluation set measuring whether agents model correctly | High | Started: two tasks (docs/EVALS.md); needs many more |
 
 ## Next, in order
-1. Beams and stairs; rotate, mirror, offset and trim; IfcGrid in the IFC file.
+1. Slab openings (including over stairs); offset and trim.
 2. An evaluation set of building tasks with automatic checks.
 3. IFC and DXF import.
 4. Norm data the rules need, verified by an engineer.

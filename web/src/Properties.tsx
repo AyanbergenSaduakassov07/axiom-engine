@@ -4,6 +4,8 @@ import type { Element } from './api'
 const LENGTHS = ['thickness', 'height', 'width', 'offset', 'sill', 'depth']
 const EDITABLE: Record<string, string[]> = {
   column: ['width', 'depth', 'height'],
+  beam: ['width', 'depth'],
+  stair: ['width'],
   wall: ['thickness', 'height'],
   slab: ['thickness'],
   roof: ['thickness'],

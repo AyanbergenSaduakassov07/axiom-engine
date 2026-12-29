@@ -7,6 +7,7 @@ caller, so later operations and other agents can refer to an element before it i
 import copy
 import itertools
 import math
+from collections.abc import Callable
 from typing import Annotated, Any, Literal
 
 import shapely
@@ -15,6 +16,10 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 TOL = 0.001
 MAX_OPERATIONS = 500
 MAX_ELEMENTS = 5000
+MAX_RISER = 0.19
+GOING = (0.22, 0.4)
+# allowed width per element type, the same limits as the create operations and the IFC writer
+WIDTHS = {"door": (0.3, 6), "window": (0.3, 6), "column": (0.1, 3), "beam": (0.1, 2), "stair": (0.8, 4)}  # fmt: skip
 
 Id = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
 Coord = Annotated[float, Field(ge=-300, le=300, allow_inf_nan=False)]
@@ -91,6 +96,43 @@ class ColumnCreate(Op):
     height: float | None = Field(None, ge=0.5, le=12)
 
 
+class BeamCreate(Op):
+    """A beam under the ceiling of its level."""
+
+    op: Literal["beam.create"]
+    id: Id
+    level: Id
+    start: Point
+    end: Point
+    width: float = Field(0.3, ge=0.1, le=2)
+    depth: float = Field(0.5, ge=0.1, le=3)
+
+
+class StairCreate(Op):
+    """One straight flight from `start` (bottom) to `end` (top) climbing the level height."""
+
+    op: Literal["stair.create"]
+    id: Id
+    level: Id
+    start: Point
+    end: Point
+    width: float = Field(1.2, ge=0.8, le=4)
+
+
+class Rotate(Op):
+    op: Literal["element.rotate"]
+    id: Id
+    centre: Point
+    angle: float = Field(ge=-360, le=360, allow_inf_nan=False)  # degrees, anticlockwise
+
+
+class Mirror(Op):
+    op: Literal["element.mirror"]
+    id: Id
+    axis: tuple[Point, Point]
+    new_id: Id | None = None  # keep the original and add its mirror image
+
+
 class GridCreate(Op):
     """A named axis line, the reference every construction drawing starts from."""
 
@@ -132,6 +174,8 @@ EDITABLE = {
     "door": {"width", "height", "offset"},
     "window": {"width", "height", "offset", "sill"},
     "column": {"width", "depth", "height"},
+    "beam": {"width", "depth"},
+    "stair": {"width"},
 }
 
 
@@ -140,7 +184,7 @@ class ElementSet(Op):
     id: Id
     thickness: float | None = Field(None, ge=0.05, le=1.5)
     height: float | None = Field(None, ge=0.3, le=12)
-    width: float | None = Field(None, ge=0.3, le=6)
+    width: float | None = Field(None, ge=0.1, le=6)
     offset: float | None = Field(None, ge=0, le=300)
     sill: float | None = Field(None, ge=0, le=6)
     depth: float | None = Field(None, ge=0.1, le=3)
@@ -161,7 +205,11 @@ Operation = Annotated[
     | SpaceCreate
     | ColumnCreate
     | GridCreate
+    | BeamCreate
+    | StairCreate
     | Shift
+    | Rotate
+    | Mirror
     | PropertySet
     | ElementSet
     | Delete,
@@ -172,6 +220,18 @@ _OPERATIONS = TypeAdapter(list[Operation])
 
 def empty() -> dict[str, Any]:
     return {"elements": {}}
+
+
+def stair_steps(height: float, run: float) -> tuple[int, float]:
+    """Risers and going of a flight: as few risers as keep each at most MAX_RISER."""
+    risers = math.ceil(height / MAX_RISER - 1e-9)
+    going = run / risers
+    if not GOING[0] - 1e-6 <= going <= GOING[1] + 1e-6:
+        raise OperationError(
+            f"a stair climbing {height:g} m needs a run between "
+            f"{risers * GOING[0]:.2f} and {risers * GOING[1]:.2f} m, not {run:.2f} m"
+        )
+    return risers, going
 
 
 def _on_segment(p: list[float], a: list[float], b: list[float]) -> bool:
@@ -193,7 +253,8 @@ def _move_wall(elements: dict[str, Any], wall_id: str, dx: float, dy: float) -> 
         return [round(p[0] + dx, 4), round(p[1] + dy, 4)] if _on_segment(p, a, b) else p
 
     for eid, el in elements.items():
-        if el.get("level") != wall["level"]:
+        # a stair that touches the wall keeps its run; stretching it would change the steps
+        if el.get("level") != wall["level"] or el["type"] == "stair":
             continue
         if "start" in el:
             start, end = list(el["start"]), list(el["end"])
@@ -236,6 +297,10 @@ def apply(doc: dict[str, Any], operations: list[dict[str, Any]]) -> dict[str, An
             _move_wall(elements, op.id, op.dx, op.dy)
         elif isinstance(op, Shift):
             _shift(elements, op)
+        elif isinstance(op, Rotate):
+            _rotate(elements, op)
+        elif isinstance(op, Mirror):
+            _mirror(elements, op)
         elif isinstance(op, Delete):
             if elements.pop(op.id, None) is None:
                 raise OperationError(f"element.delete: no element '{op.id}'")
@@ -263,33 +328,100 @@ def apply(doc: dict[str, Any], operations: list[dict[str, Any]]) -> dict[str, An
     return {"elements": elements}
 
 
-def _shift(elements: dict[str, Any], op: Shift) -> None:
-    """Move or copy one element as it is; joined walls are not stretched (wall.move does that)."""
+def _movable(elements: dict[str, Any], op: Any) -> dict[str, Any]:
     el = elements.get(op.id)
     if el is None or el["type"] in ("level", "door", "window"):
         raise OperationError(
             f"{op.op}: '{op.id}' cannot be moved; openings move by offset"
         )
+    return el
 
-    def moved(point: list[float]) -> list[float]:
-        return [round(point[0] + op.dx, 4), round(point[1] + op.dy, 4)]
 
-    result = {k: moved(v) if k in ("start", "end", "at") else v for k, v in el.items()}
+def _mapped(el: dict[str, Any], to: Callable[[Any], list[float]]) -> dict[str, Any]:
+    """The element with every point of it passed through `to`."""
+
+    def point(p: Any) -> list[float]:
+        out = [round(v, 4) + 0.0 for v in to(p)]  # + 0.0 turns -0.0 into 0.0
+        if max(map(abs, out)) > 300:
+            raise OperationError("the element would leave the 300 m model area")
+        return out
+
+    result = {k: point(v) if k in ("start", "end", "at") else v for k, v in el.items()}
     if "points" in el:
-        result["points"] = [moved(p) for p in el["points"]]
-    if op.op == "element.move":
-        elements[op.id] = result
-        return
+        result["points"] = [point(p) for p in el["points"]]
+    return result
+
+
+def _add_copy(elements: dict[str, Any], op: Any, result: dict[str, Any]) -> None:
+    """Add `result` as op.new_id; a copied wall keeps its doors and windows."""
     if not op.new_id or op.new_id in elements:
-        raise OperationError("element.copy: give a new_id that is not used")
+        raise OperationError(f"{op.op}: give a new_id that is not used")
     elements[op.new_id] = result
-    # a copied wall keeps its doors and windows
     hosted = [(k, v) for k, v in elements.items() if v.get("wall") == op.id]
     for index, (_, opening) in enumerate(hosted):
         name = f"{op.new_id}_o{index}"
         if name in elements:
-            raise OperationError(f"element.copy: id '{name}' is already used")
+            raise OperationError(f"{op.op}: id '{name}' is already used")
         elements[name] = {**opening, "wall": op.new_id}
+
+
+def _shift(elements: dict[str, Any], op: Shift) -> None:
+    """Move or copy one element as it is; joined walls are not stretched (wall.move does that)."""
+    el = _movable(elements, op)
+    result = _mapped(el, lambda p: [p[0] + op.dx, p[1] + op.dy])
+    if op.op == "element.move":
+        elements[op.id] = result
+    else:
+        _add_copy(elements, op, result)
+
+
+def _rotate(elements: dict[str, Any], op: Rotate) -> None:
+    el = _movable(elements, op)
+    a = math.radians(op.angle)
+    c, s, (cx, cy) = math.cos(a), math.sin(a), op.centre
+
+    def to(p: Any) -> list[float]:
+        x, y = p[0] - cx, p[1] - cy
+        return [cx + x * c - y * s, cy + x * s + y * c]
+
+    result = _mapped(el, to)
+    if el["type"] == "column":
+        result["angle"] = round((el.get("angle", 0) + op.angle) % 360, 4)
+    elements[op.id] = result
+
+
+def _mirror(elements: dict[str, Any], op: Mirror) -> None:
+    el = _movable(elements, op)
+    (ax, ay), (bx, by) = op.axis
+    length = math.dist(*op.axis)
+    if length < TOL:
+        raise OperationError("element.mirror: the two axis points are the same")
+    ux, uy = (bx - ax) / length, (by - ay) / length
+
+    def to(p: Any) -> list[float]:
+        along = (p[0] - ax) * ux + (p[1] - ay) * uy
+        return [2 * (ax + along * ux) - p[0], 2 * (ay + along * uy) - p[1]]
+
+    result = _mapped(el, to)
+    if el["type"] == "column":
+        turned = 2 * math.degrees(math.atan2(uy, ux)) - el.get("angle", 0)
+        result["angle"] = round(turned % 360, 4)
+    target = op.id
+    if op.new_id:
+        _add_copy(elements, op, result)
+        target = op.new_id
+    else:
+        elements[op.id] = result
+    if el["type"] == "wall":
+        # swap the ends so the wall's left side (where doors swing) is mirrored too;
+        # offsets are then measured from the other end.
+        # shortcut: the hinge moves to the other jamb; add a door handing field when it matters
+        result["start"], result["end"] = result["end"], result["start"]
+        total = math.dist(result["start"], result["end"])
+        for key, v in list(elements.items()):
+            if v.get("wall") == target:
+                offset = round(total - v["offset"] - v["width"], 4)
+                elements[key] = {**v, "offset": offset}
 
 
 def _check(elements: dict[str, Any]) -> None:
@@ -307,8 +439,17 @@ def _check(elements: dict[str, Any]) -> None:
     for eid, el in elements.items():
         if el["type"] == "grid" and math.dist(el["start"], el["end"]) < 0.5:
             raise OperationError(f"'{eid}': axis shorter than 0.5 m")
-        if el["type"] == "wall" and math.dist(el["start"], el["end"]) < 0.1:
-            raise OperationError(f"'{eid}': wall shorter than 0.1 m")
+        if el["type"] in ("wall", "beam") and math.dist(el["start"], el["end"]) < 0.1:
+            raise OperationError(f"'{eid}': {el['type']} shorter than 0.1 m")
+        if el["type"] == "stair":
+            height = elements[el["level"]]["height"]
+            try:
+                stair_steps(height, math.dist(el["start"], el["end"]))
+            except OperationError as exc:
+                raise OperationError(f"'{eid}': {exc}") from exc
+        low, high = WIDTHS.get(el["type"], (0, math.inf))
+        if not low <= el.get("width", low) <= high:
+            raise OperationError(f"'{eid}': width must be {low} to {high} m")
         if el["type"] in ("door", "window"):
             wall = elements.get(el["wall"])
             if wall is None or wall["type"] != "wall":

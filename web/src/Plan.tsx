@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, ty
 import type { Sizes } from './sizes'
 import type { Diff, Element, Model, Point } from './api'
 
-export type Tool = 'select' | 'wall' | 'door' | 'window' | 'column' | 'axis' | 'move' | 'copy' | 'measure'
+export type Tool = 'select' | 'wall' | 'door' | 'window' | 'column' | 'beam' | 'stair' | 'axis' | 'move' | 'copy' | 'rotate' | 'mirror' | 'measure'
 type Mark = 'added' | 'changed' | 'removed' | undefined
 
 type Props = {
@@ -20,8 +20,8 @@ type Props = {
   sizes: Sizes
 }
 
-const ORDER = ['slab', 'roof', 'space', 'wall', 'door', 'window', 'column']
-const DRAGS = ['wall', 'axis', 'move', 'copy', 'measure'] // tools that take two points
+const ORDER = ['slab', 'roof', 'space', 'stair', 'wall', 'door', 'window', 'column', 'beam']
+const DRAGS = ['wall', 'beam', 'stair', 'axis', 'move', 'copy', 'rotate', 'mirror', 'measure'] // tools that take two points
 
 /** Where two axes cross, for snapping. */
 function crossing(a: Element, b: Element): Point | undefined {
@@ -75,7 +75,7 @@ export default function Plan({ model, before, diff, level, tool, fit, hidden, se
   const start = first?.key === `${tool} ${level}` ? first.point : undefined
   const setStart = (point?: Point) => setFirst(point && { key: `${tool} ${level}`, point })
   const [cursor, setCursor] = useState<Point>([0, 0])
-  const [typed, setTyped] = useState('') // wall length in mm, typed while drawing
+  const [typed, setTyped] = useState('') // wall length in mm or rotation in degrees, typed while drawing
   const [measured, setMeasured] = useState<[Point, Point]>()
   const pan = useRef<{ x: number; y: number }>(null)
   const h = (view.w * size.height) / size.width
@@ -112,15 +112,25 @@ export default function Plan({ model, before, diff, level, tool, fit, hidden, se
     onDraw({ op: 'wall.create', id: newId('wall'), level, start, end, ...sizes.wall })
   }
 
-  // while a wall is being drawn, digits set its length and Enter places it towards the cursor
+  const rotate = (angle: number) => {
+    if (start && angle && Math.abs(angle) <= 360) onDraw({ op: 'element.rotate', id: selected, centre: start, angle })
+    setStart(undefined)
+  }
+
+  // while a wall is being drawn, digits set its length and Enter places it towards the cursor;
+  // while rotating, they set the angle
   useEffect(() => {
-    if (tool !== 'wall' || !start) return
+    if ((tool !== 'wall' && tool !== 'rotate') || !start) return
     const type = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest?.('input, textarea, select') || !/^([0-9]|Backspace|Enter)$/.test(e.key)) return
+      if ((e.target as HTMLElement).closest?.('input, textarea, select') || !/^([0-9.-]|Backspace|Enter)$/.test(e.key)) return
       e.preventDefault()
       e.stopImmediatePropagation()
       if (e.key === 'Backspace') return setTyped((t) => t.slice(0, -1))
       if (e.key !== 'Enter') return setTyped((t) => (t + e.key).slice(0, 6))
+      if (tool === 'rotate') {
+        rotate(Number(typed))
+        return setTyped('')
+      }
       const [dx, dy] = [cursor[0] - start[0], cursor[1] - start[1]]
       const scale = Number(typed) / 1000 / Math.hypot(dx, dy)
       if (!typed || !Number.isFinite(scale)) return
@@ -183,14 +193,27 @@ export default function Plan({ model, before, diff, level, tool, fit, hidden, se
       drawWall(p)
       setTyped('')
       setStart(p)
-    } else if (tool === 'axis' || tool === 'measure') {
+    } else if (tool === 'axis' || tool === 'measure' || tool === 'beam' || tool === 'stair') {
       const p = snap(raw, e.shiftKey)
       if (!start) {
         setMeasured(undefined)
         return setStart(p)
       }
       if (tool === 'measure') setMeasured([start, p])
+      else if (tool !== 'axis') onDraw({ op: `${tool}.create`, id: newId(tool), level, start, end: p, ...sizes[tool] })
       else onDraw({ op: 'grid.create', id: newId('axis'), name: axisName(model, start, p), start, end: p })
+      setStart(undefined)
+    } else if (tool === 'rotate' || tool === 'mirror') {
+      const target = model.elements[selected]
+      const hit = (e.target as SVGElement).closest('[data-id]')?.getAttribute('data-id')
+      if (!target) return onSelect(hit ?? '')
+      const p = snap(raw, e.shiftKey)
+      if (!start) {
+        setTyped('')
+        return setStart(p)
+      }
+      if (tool === 'rotate') return rotate(Math.round((Math.atan2(p[1] - start[1], p[0] - start[0]) * 1800) / Math.PI) / 10)
+      if (p[0] !== start[0] || p[1] !== start[1]) onDraw({ op: 'element.mirror', id: selected, axis: [start, p], ...(!e.altKey && { new_id: newId(target.type) }) })
       setStart(undefined)
     } else if (tool === 'move' || tool === 'copy') {
       const target = model.elements[selected]
@@ -229,7 +252,7 @@ export default function Plan({ model, before, diff, level, tool, fit, hidden, se
       const [w, d] = [el.width ?? 0.4, el.depth ?? 0.4]
       return (
         <g key={id} data-id={id} className={cls}>
-          <rect x={el.at[0] - w / 2} y={-el.at[1] - d / 2} width={w} height={d} />
+          <rect x={el.at[0] - w / 2} y={-el.at[1] - d / 2} width={w} height={d} transform={el.angle ? `rotate(${-el.angle} ${el.at[0]} ${-el.at[1]})` : undefined} />
         </g>
       )
     }
@@ -247,6 +270,23 @@ export default function Plan({ model, before, diff, level, tool, fit, hidden, se
               </tspan>
             </text>
           )}
+        </g>
+      )
+    }
+    if (el.type === 'beam' || el.type === 'stair') {
+      const [[ax, ay], [bx, by]] = [el.start!, el.end!]
+      const length = Math.hypot(bx - ax, by - ay)
+      const half = (el.width ?? (el.type === 'beam' ? 0.3 : 1.2)) / 2
+      const at = (along: number, side: number) => `${ax + ((bx - ax) * along - (by - ay) * side) / length},${-(ay + ((by - ay) * along + (bx - ax) * side) / length)}`
+      // same rule as the server: as few risers as keep each at most 190 mm
+      const risers = el.type === 'stair' ? Math.ceil((model.elements[el.level!]?.height ?? 3) / 0.19 - 1e-9) : 1
+      return (
+        <g key={id} data-id={id} className={cls}>
+          <polygon points={[at(0, half), at(length, half), at(length, -half), at(0, -half)].join(' ')} />
+          {Array.from({ length: risers - 1 }, (_, i) => (
+            <polyline key={i} points={`${at(((i + 1) * length) / risers, half)} ${at(((i + 1) * length) / risers, -half)}`} />
+          ))}
+          {el.type === 'stair' && <polyline points={`${at(0, 0)} ${at(length, 0)} ${at(length - 0.25, 0.15)} ${at(length, 0)} ${at(length - 0.25, -0.15)}`} />}
         </g>
       )
     }
@@ -329,9 +369,9 @@ export default function Plan({ model, before, diff, level, tool, fit, hidden, se
         </g>
       )}
       {DRAGS.includes(tool) && start && <line className="rubber" x1={start[0]} y1={-start[1]} x2={cursor[0]} y2={-cursor[1]} />}
-      {tool === 'wall' && start && typed && (
+      {(tool === 'wall' || tool === 'rotate') && start && typed && (
         <text className="typed" x={cursor[0]} y={-cursor[1] - 0.3}>
-          {typed} mm ⏎
+          {typed} {tool === 'rotate' ? '°' : 'mm'} ⏎
         </text>
       )}
       {tool !== 'select' && <circle className="snap" cx={cursor[0]} cy={-cursor[1]} r={view.w / 180} />}

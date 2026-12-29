@@ -7,7 +7,7 @@ export type View = 'iso' | 'top' | 'front' | 'right'
 export type Nav = 'cad' | 'blender'
 type Mark = 'added' | 'changed' | 'removed' | undefined
 
-const COLOUR: Record<string, number> = { wall: 0xcfccc3, slab: 0x6f716b, roof: 0x55574f, door: 0x9a6a3a, window: 0x6fb7d9, space: 0x3b6b57 }
+const COLOUR: Record<string, number> = { wall: 0xcfccc3, slab: 0x6f716b, roof: 0x55574f, door: 0x9a6a3a, window: 0x6fb7d9, space: 0x3b6b57, column: 0xb5b2a9, beam: 0xb5b2a9, stair: 0xa9a89f }
 const MARK = { added: 0xff5b1f, changed: 0xffb224, removed: 0xf0483e }
 
 /** Level id to its floor elevation; levels stack in creation order, as in the IFC export. */
@@ -43,6 +43,7 @@ function shapes(id: string, el: Element, model: Model, levels: ReturnType<typeof
   if (el.at) {
     const height = el.height ?? level.height
     const geometry = new THREE.BoxGeometry(el.width ?? 0.4, el.depth ?? 0.4, height)
+    geometry.rotateZ(((el.angle ?? 0) * Math.PI) / 180)
     geometry.translate(el.at[0], el.at[1], level.z + height / 2)
     return [geometry]
   }
@@ -54,6 +55,15 @@ function shapes(id: string, el: Element, model: Model, levels: ReturnType<typeof
     return [geometry]
   }
   const length = Math.hypot(el.end![0] - el.start![0], el.end![1] - el.start![1])
+  if (el.type === 'beam') {
+    const top = level.z + level.height
+    return [along(el, 0, length, top - (el.depth ?? 0.5), top, el.width ?? 0.3)]
+  }
+  if (el.type === 'stair') {
+    const risers = Math.ceil(level.height / 0.19 - 1e-9)
+    const [going, rise] = [length / risers, level.height / risers]
+    return Array.from({ length: risers }, (_, i) => along(el, i * going, (i + 1) * going, level.z + Math.max(0, i * rise - 0.2), level.z + (i + 1) * rise, el.width ?? 1.2))
+  }
   const height = el.height ?? level.height
   const holes = Object.values(model.elements)
     .filter((o) => o.wall === id)

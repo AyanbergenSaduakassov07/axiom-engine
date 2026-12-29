@@ -22,9 +22,13 @@ const TOOLS: { tool: Tool; label: string; keys: string; icon: IconName }[] = [
   { tool: 'door', label: 'Door', keys: 'DR', icon: 'door' },
   { tool: 'window', label: 'Window', keys: 'WN', icon: 'window' },
   { tool: 'column', label: 'Column', keys: 'CL', icon: 'column' },
+  { tool: 'beam', label: 'Beam', keys: 'BM', icon: 'beam' },
+  { tool: 'stair', label: 'Stair', keys: 'ST', icon: 'stair' },
   { tool: 'axis', label: 'Axis', keys: 'GR', icon: 'axis' },
   { tool: 'move', label: 'Move', keys: 'MV', icon: 'move' },
   { tool: 'copy', label: 'Copy', keys: 'CO', icon: 'copy' },
+  { tool: 'rotate', label: 'Rotate', keys: 'RO', icon: 'rotate' },
+  { tool: 'mirror', label: 'Mirror', keys: 'MM', icon: 'mirror' },
   { tool: 'measure', label: 'Measure', keys: 'DI', icon: 'measure' },
 ]
 const HINTS: Partial<Record<Tool, string>> = {
@@ -34,8 +38,12 @@ const HINTS: Partial<Record<Tool, string>> = {
   move: 'Select an element, click a base point, then the target.',
   copy: 'Select an element, click a base point, then where the copy goes.',
   measure: 'Click two points to measure.',
+  beam: 'Click the two ends of a beam.',
+  stair: 'Click the bottom of the stair, then the top.',
+  rotate: 'Select an element, click the centre, then type degrees and press Enter, or click a direction.',
+  mirror: 'Select an element, click two points of the mirror axis. A copy is made; Alt-click the second to flip the original.',
 }
-const TYPES = ['wall', 'door', 'window', 'column', 'slab', 'roof', 'space', 'grid']
+const TYPES = ['wall', 'door', 'window', 'column', 'beam', 'stair', 'slab', 'roof', 'space', 'grid']
 
 const startTheme = (): Theme =>
   (localStorage.getItem('axiom-theme') as Theme) ?? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
@@ -114,7 +122,7 @@ export default function App() {
     if (waiting) return setError('Approve or reject the waiting proposal before drawing.')
     if (drawing.current) return setError('Still saving the last element; click again.')
     drawing.current = true
-    const operations = levels.length || !String(operation.op).match(/^(wall|column)/) ? [operation] : [{ op: 'level.create', id: 'L1' }, operation]
+    const operations = levels.length || !String(operation.op).match(/^(wall|column|beam|stair)/) ? [operation] : [{ op: 'level.create', id: 'L1' }, operation]
     run(() => request(`/projects/${project.id}/edit`, { base: project.head, operations })).then(() => (drawing.current = false))
   }
 
