@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { get, request, type Element, type Model, type Proposal } from './api'
+import { labels, readable } from './label'
 
 type CheckResult = {
   status: string
@@ -58,24 +59,27 @@ function Checks({ proposalId }: { proposalId: string }) {
   )
 }
 
-const describe = (el: Element) =>
+type Names = Record<string, string>
+
+const describe = (el: Element, names: Names) =>
   Object.entries(el)
-    .filter(([key]) => key !== 'type')
-    .map(([key, value]) => `${key} ${JSON.stringify(value)}`)
+    .filter(([key]) => key !== 'type' && key !== 'name')
+    .map(([key, value]) => `${key} ${readable(key, value, names)}`)
     .join(', ')
 
-function changes(before: Element, after: Element) {
+function changes(before: Element, after: Element, names: Names) {
   const keys = new Set([...Object.keys(before), ...Object.keys(after)]) as Set<keyof Element>
   return [...keys]
     .filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]))
-    .map((k) => `${k}: ${JSON.stringify(before[k]) ?? 'unset'} → ${JSON.stringify(after[k]) ?? 'unset'}`)
+    .map((k) => `${k}: ${readable(k, before[k], names)} → ${readable(k, after[k], names)}`)
     .join('; ')
 }
 
 export default function Card({ proposal, before, head, run }: { proposal: Proposal; before: Model; head: number; run: (a: () => Promise<unknown>) => void }) {
   const stale = proposal.base !== head
+  const names = labels({ ...before.elements, ...proposal.result.elements })
   return (
-    <section className="card">
+    <section className="card" aria-label="Proposal waiting for approval">
       <h2>Proposal: not applied</h2>
       {proposal.note && <p>{proposal.note}</p>}
       {(['added', 'changed', 'removed'] as const).map((kind) =>
@@ -88,9 +92,9 @@ export default function Card({ proposal, before, head, run }: { proposal: Propos
               {proposal.diff[kind].map((id) => {
                 const el = (kind === 'removed' ? before : proposal.result).elements[id]
                 return (
-                  <li key={id}>
-                    <strong>{id}</strong> ({el.type}){' '}
-                    {kind === 'changed' ? changes(before.elements[id], el) : describe(el)}
+                  <li key={id} className={kind}>
+                    <strong title={`id ${id}`}>{names[id]}</strong>{' '}
+                    {kind === 'changed' ? changes(before.elements[id], el, names) : describe(el, names)}
                   </li>
                 )
               })}
@@ -99,11 +103,13 @@ export default function Card({ proposal, before, head, run }: { proposal: Propos
         ) : null,
       )}
       <Checks proposalId={proposal.id} />
-      {stale && <p>Out of date: the model changed.</p>}
-      <button className="primary" disabled={stale} onClick={() => run(() => request(`/proposals/${proposal.id}/approve`, { digest: proposal.digest }))}>
-        Approve
-      </button>
-      <button onClick={() => run(() => request(`/proposals/${proposal.id}/reject`, {}))}>Reject</button>
+      <div className="actions">
+        {stale && <p role="alert">Out of date: the model changed.</p>}
+        <button className="primary" disabled={stale} onClick={() => run(() => request(`/proposals/${proposal.id}/approve`, { digest: proposal.digest }))}>
+          Approve
+        </button>
+        <button onClick={() => run(() => request(`/proposals/${proposal.id}/reject`, {}))}>Reject</button>
+      </div>
     </section>
   )
 }

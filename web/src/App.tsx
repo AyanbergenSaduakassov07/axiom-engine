@@ -6,6 +6,7 @@ import Card from './Card'
 import Dock from './Dock'
 import Harness from './Harness'
 import Icon, { type IconName } from './Icon'
+import { labels } from './label'
 import Options from './Options'
 import { SIZES } from './sizes'
 import Properties from './Properties'
@@ -43,6 +44,8 @@ const HINTS: Partial<Record<Tool, string>> = {
   rotate: 'Select an element, click the centre, then type degrees and press Enter, or click a direction.',
   mirror: 'Select an element, click two points of the mirror axis. A copy is made; Alt-click the second to flip the original.',
 }
+// Revit's split: what creates elements, and what acts on them. A tool not listed here is a Build tool.
+const EDIT_TOOLS: Tool[] = ['select', 'move', 'copy', 'rotate', 'mirror', 'measure']
 const TYPES = ['wall', 'door', 'window', 'column', 'beam', 'stair', 'slab', 'roof', 'space', 'grid']
 
 const startTheme = (): Theme =>
@@ -115,6 +118,7 @@ export default function App() {
   const levels = elements.filter(([, el]) => el.type === 'level')
   const level = levels.some(([id]) => id === activeLevel) ? activeLevel : (levels[0]?.[0] ?? 'L1')
   const selection = shown.elements[picked]
+  const names = labels(shown.elements)
 
   /** Hand edits go through the same validation and log as agent proposals. */
   const edit = (operation: Record<string, unknown>) => {
@@ -195,6 +199,13 @@ export default function App() {
     return () => removeEventListener('keydown', keys)
   })
 
+  const toolButton = (t: (typeof TOOLS)[number]) => (
+    <button key={t.tool} className="big" aria-pressed={tool === t.tool} aria-keyshortcuts={t.keys === 'Esc' ? 'Escape' : t.keys.split('').join(' ')} title={`${t.label} (${t.keys})`} onClick={() => (setTool(t.tool), setPlan(true))}>
+      <Icon name={t.icon} size={22} />
+      {t.label}
+    </button>
+  )
+
   return (
     <div className="app" data-dock={dock.mode} style={{ '--side': `${dock.size}px` } as CSSProperties}>
       <header className="titlebar">
@@ -240,15 +251,11 @@ export default function App() {
 
       <div className="ribbon" role="toolbar" aria-label="Tools">
         <div role="group" aria-label="Build">
-          {TOOLS.map((t) => (
-            <button key={t.tool} className="big" aria-pressed={tool === t.tool} title={`${t.label} (${t.keys})`} onClick={() => (setTool(t.tool), setPlan(true))}>
-              <Icon name={t.icon} size={22} />
-              {t.label}
-            </button>
-          ))}
+          {TOOLS.filter((t) => !EDIT_TOOLS.includes(t.tool)).map(toolButton)}
           <small>Build</small>
         </div>
         <div role="group" aria-label="Modify">
+          {TOOLS.filter((t) => EDIT_TOOLS.includes(t.tool)).map(toolButton)}
           <button className="big" title="Delete (Del)" disabled={!selection} onClick={remove}>
             <Icon name="trash" size={22} />
             Delete
@@ -299,15 +306,15 @@ export default function App() {
             <li key={id}>
               <details open={id === level}>
                 <summary className={id === level ? 'active' : ''} onClick={() => setActiveLevel(id)}>
-                  {info.name ?? id}
+                  {info.name ?? id.replace(/^L(\d+)$/, 'Level $1')}
                 </summary>
                 <ul>
                   {elements
                     .filter(([, el]) => (el.level ?? shown.elements[el.wall ?? '']?.level) === id)
                     .map(([child, el]) => (
                       <li key={child}>
-                        <button aria-current={child === picked} onClick={() => (setPicked(child), setActiveLevel(id))}>
-                          <span className="kind">{el.type}</span> {el.name ?? child}
+                        <button title={`${el.type}, id ${child}`} aria-current={child === picked} onClick={() => (setPicked(child), setActiveLevel(id))}>
+                          {names[child]}
                         </button>
                       </li>
                     ))}
@@ -316,17 +323,26 @@ export default function App() {
             </li>
           ))}
         </ul>
-        <ul className="tree">
-          {elements
-            .filter(([, el]) => el.type === 'grid')
-            .map(([id, el]) => (
-              <li key={id}>
-                <button aria-current={id === picked} onClick={() => setPicked(id)}>
-                  <span className="kind">axis</span> {el.name}
-                </button>
-              </li>
-            ))}
-        </ul>
+        {elements.some(([, el]) => el.type === 'grid') && (
+          <ul className="tree">
+            <li>
+              <details open>
+                <summary>Grids</summary>
+                <ul>
+                  {elements
+                    .filter(([, el]) => el.type === 'grid')
+                    .map(([id]) => (
+                      <li key={id}>
+                        <button title={`axis, id ${id}`} aria-current={id === picked} onClick={() => setPicked(id)}>
+                          {names[id]}
+                        </button>
+                      </li>
+                    ))}
+                </ul>
+              </details>
+            </li>
+          </ul>
+        )}
         <div className="panel-title">Properties</div>
         {selection && selection.type !== 'level' ? (
           <Properties id={picked} element={selection} onChange={change} />
@@ -371,6 +387,11 @@ export default function App() {
           ) : (
             <Viewport model={shown} before={project?.model} diff={preview ? waiting!.diff : undefined} view={view} fit={fit} nav={nav} theme={theme} hidden={hidden} selected={picked} onSelect={setPicked} />
           )}
+          {project && !elements.some(([, el]) => el.type !== 'level') && (
+            <p className="empty">
+              Empty model. Press <kbd>WA</kbd> to draw a wall, <kbd>GR</kbd> to set out axes, or describe the building to an agent.
+            </p>
+          )}
           {error && (
             <p role="alert" className="toast">
               {error} <button onClick={() => setError('')}>Dismiss</button>
@@ -380,7 +401,7 @@ export default function App() {
       </main>
 
       <Dock dock={dock}>
-        <Harness projectId={project?.id ?? ''} connect={connect} selection={picked}>
+        <Harness projectId={project?.id ?? ''} connect={connect} selection={selection ? picked : ''}>
           {waiting && (
             <>
               <Card proposal={waiting} before={project!.model} head={project!.head} run={run} />
