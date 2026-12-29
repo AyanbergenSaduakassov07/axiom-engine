@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -80,7 +81,9 @@ def codex_models() -> list[dict[str, Any]]:
 
 def antigravity_models() -> list[dict[str, Any]]:
     lines = [
-        line.split("\t") for line in _ask("agy", "models").splitlines() if "\t" in line
+        line.split("\t")[:2]  # later columns are not ours
+        for line in _ask("agy", "models").splitlines()
+        if "\t" in line
     ]
     return [
         {"id": i, "label": label, "efforts": [], "context": None} for i, label in lines
@@ -88,8 +91,7 @@ def antigravity_models() -> list[dict[str, Any]]:
 
 
 @functools.lru_cache(maxsize=1)
-def catalog() -> dict[str, list[dict[str, Any]]]:
-    """What each installed tool says it offers; asked once per app start or on refresh."""
+def _catalog() -> dict[str, list[dict[str, Any]]]:
     claude = [
         {"id": m, "label": m.title(), "efforts": list(CLAUDE_EFFORT), "context": None}
         for m in CLAUDE_MODELS
@@ -100,6 +102,18 @@ def catalog() -> dict[str, list[dict[str, Any]]]:
         "api": [],
         "mcp": antigravity_models(),
     }
+
+
+_catalog_lock = threading.Lock()
+
+
+def catalog() -> dict[str, list[dict[str, Any]]]:
+    """What each installed tool says it offers; asked once per app start or on refresh."""
+    with _catalog_lock:  # lru_cache alone lets concurrent first calls all ask
+        return _catalog()
+
+
+catalog.cache_clear = _catalog.cache_clear
 
 
 def available() -> list[dict[str, Any]]:

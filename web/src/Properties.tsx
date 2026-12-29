@@ -24,7 +24,8 @@ export default function Properties({ id, element, onChange }: Props) {
   const values: Record<string, unknown> = { ...DEFAULTS[element.type], ...element }
   const names = [...new Set([...Object.keys(values), ...editable, 'name'])].filter((k) => k !== 'type')
 
-  const commit = (key: string, text: string) => {
+  const commit = (key: string, text: string, shown: string) => {
+    if (text === shown) return // untouched: saving it would store the rounded value
     if (key === 'name') {
       if (text.trim() && text !== element.name) onChange({ op: 'property.set', id, name: 'name', value: text.trim() })
       return
@@ -55,7 +56,7 @@ export default function Properties({ id, element, onChange }: Props) {
                   aria-label={key}
                   defaultValue={shown}
                   inputMode={key === 'name' ? 'text' : 'numeric'}
-                  onBlur={(e) => commit(key, e.target.value)}
+                  onBlur={(e) => commit(key, e.target.value, shown)}
                   onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
                 />
               ) : (

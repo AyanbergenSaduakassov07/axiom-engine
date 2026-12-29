@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import type { Sizes } from './sizes'
-import { bubbles, RADIUS } from './bubbles'
+import { bubbles, letters, RADIUS } from './bubbles'
 import type { Diff, Element, Model, Point } from './api'
 
 export type Tool = 'select' | 'wall' | 'door' | 'window' | 'column' | 'beam' | 'stair' | 'axis' | 'move' | 'copy' | 'rotate' | 'mirror' | 'measure'
@@ -37,9 +37,10 @@ function crossing(a: Element, b: Element): Point | undefined {
 function axisName(model: Model, [ax, ay]: Point, [bx, by]: Point) {
   const used = new Set(Object.values(model.elements).filter((e) => e.type === 'grid').map((e) => e.name))
   const vertical = Math.abs(by - ay) > Math.abs(bx - ax)
+  const name = (i: number) => (vertical ? String(i + 1) : letters(i))
   let i = 0
-  while (used.has(vertical ? String(i + 1) : String.fromCharCode(65 + (i % 26)))) i += 1
-  return vertical ? String(i + 1) : String.fromCharCode(65 + (i % 26))
+  while (used.has(name(i))) i += 1
+  return name(i)
 }
 const newId = (kind: string) => `${kind}_${crypto.randomUUID().slice(0, 6)}`
 const round = (v: number) => Math.round(v * 10) / 10
@@ -71,10 +72,13 @@ export default function Plan({ model, before, diff, level, tool, fit, hidden, se
   const svg = useRef<SVGSVGElement>(null)
   const [view, setView] = useState({ x: -4, y: -10, w: 18 })
   const [size, setSize] = useState({ width: 800, height: 600 })
-  // the first wall point belongs to one tool and level; switching either forgets it
+  // the first point belongs to one tool, level and selection; changing any of them forgets it
+  const key = `${tool} ${level} ${selected}`
   const [first, setFirst] = useState<{ key: string; point: Point }>()
-  const start = first?.key === `${tool} ${level}` ? first.point : undefined
-  const setStart = (point?: Point) => setFirst(point && { key: `${tool} ${level}`, point })
+  // dropped during render, not just ignored, so switching back cannot revive it
+  if (first && first.key !== key) setFirst(undefined)
+  const start = first?.key === key ? first.point : undefined
+  const setStart = (point?: Point) => setFirst(point && { key, point })
   const [cursor, setCursor] = useState<Point>([0, 0])
   const [typed, setTyped] = useState('') // wall length in mm or rotation in degrees, typed while drawing
   const [measured, setMeasured] = useState<[Point, Point]>()
