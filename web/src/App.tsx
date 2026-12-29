@@ -64,6 +64,7 @@ export default function App() {
   const [connect, setConnect] = useState({ command: '', json: '' })
   const dock = useDock()
   const drawing = useRef(false)
+  const picker = useRef<HTMLInputElement>(null)
   const typed = useRef('')
   const [error, setError] = useState('')
   const [name, setName] = useState('')
@@ -177,6 +178,12 @@ export default function App() {
     URL.revokeObjectURL(link.href)
   }
 
+  /** The server turns the file into a proposal; its card lists what was skipped. */
+  const upload = (file: File) => {
+    const format = file.name.toLowerCase().endsWith('.dxf') ? 'dxf' : 'ifc'
+    run(() => request(`/projects/${project!.id}/import/${format}`, file))
+  }
+
   useEffect(() => {
     // Revit two-letter tool keys, Blender view keys, Delete and Cmd/Ctrl+Z
     const keys = (e: KeyboardEvent) => {
@@ -249,6 +256,20 @@ export default function App() {
           </button>
         </form>
         <span className="spacer" />
+        <input
+          ref={picker}
+          type="file"
+          accept=".ifc,.dxf"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0]
+            e.target.value = '' // the same file can be picked again
+            if (file) upload(file)
+          }}
+        />
+        <button disabled={!project || Boolean(waiting)} title="Propose the contents of an IFC or DXF file, for you to review" onClick={() => picker.current?.click()}>
+          <Icon name="import" size={15} /> Import
+        </button>
         <button disabled={!project?.head} title="BIM model for Revit, Bonsai and other IFC tools" onClick={() => run(() => download('ifc'))}>
           <Icon name="export" size={15} /> BIM (IFC)
         </button>

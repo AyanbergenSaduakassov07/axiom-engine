@@ -19,6 +19,7 @@ const PATHS = {
   trash: 'M5 7h14M10 4h4M7 7l1 13h8l1-13',
   undo: 'M9 7L4 12l5 5M4 12h10a6 6 0 016 6',
   export: 'M12 4v11M8 8l4-4 4 4M4 16v4h16v-4',
+  import: 'M12 4v11M8 11l4 4 4-4M4 16v4h16v-4',
   fit: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
   cube: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9',
   plan: 'M4 4h16v16H4zM4 11h9v9M13 4v7h7',

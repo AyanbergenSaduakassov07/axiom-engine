@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse, Response
@@ -18,6 +19,7 @@ from pydantic import BaseModel, Field
 from app.checks import check
 from app.config import data_dir
 from app.dxf import to_dxf
+from app.importer import MAX_BYTES, propose_import
 from app.providers import api_models, catalog
 from app.quantities import to_csv
 from app.quota import quota
@@ -135,6 +137,22 @@ def create_app(store: Store, token: str) -> FastAPI:
             raise HTTPException(422, str(exc)) from exc
         p = store.project(project_id)
         return Response(to_dxf(p["model"], p["name"], line), media_type="image/vnd.dxf")
+
+    @api.post("/projects/{project_id}/import/{fmt}")
+    async def import_file(
+        project_id: str, fmt: str, request: Request, user: Human
+    ) -> dict:
+        """The raw file is the body; it only ever makes a proposal. No file name is taken."""
+        data = bytearray()
+        async for chunk in request.stream():
+            data += chunk
+            if len(data) > MAX_BYTES:
+                raise HTTPException(
+                    413, f"the file is larger than {MAX_BYTES // 1024 // 1024} MB"
+                )
+        return await run_in_threadpool(
+            propose_import, store, project_id, fmt, bytes(data), user
+        )
 
     @api.get("/projects/{project_id}/csv")
     def csv_schedule(project_id: str) -> Response:

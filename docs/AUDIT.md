@@ -21,7 +21,7 @@ Written by the AI that built the app, reading it as a civil engineer and as an A
 | No sections, elevations with dimensions, or title block | Medium | Fixed in the DXF export: four elevations, one section (`cut=x1,y1,x2,y2` on the DXF route, default across the middle; no picker in the UI), level marks, mm dimensions, sheet frames and title block after the common GOST 21.101 layout, not verified against the standard. North is +y. Skewed walls can be hidden wrongly; roofs are flat; no axis marks on elevations |
 | Walls have no layers or materials; no quantities schedule | Medium | Fixed: CSV quantities schedule from the model; three layered wall types (by hand in Properties or by agents), exported as IfcMaterialLayerSet, with material volumes for typed walls. The layer values are illustrative, nothing is checked against a KZ norm and there are no thermal claims; no custom types, no layered slabs or roofs |
 | No redo | Medium | Fixed |
-| Cannot import IFC or DXF | High for real projects | Open |
+| Cannot import IFC or DXF | High for real projects | Fixed, as a proposal to review (title bar, Import). Limits: straight walls, extruded IFC bodies only (no BRep or mapped geometry); DXF goes on one new level and needs named layers; 500 changes per file |
 | Norm checks are draft rules and mostly "not evaluated" on small models | High | Open: needs model data and an engineer to verify rules |
 
 ## AI engineer
@@ -46,5 +46,5 @@ Written by the AI that built the app, reading it as a civil engineer and as an A
 
 ## Next, in order
 1. An evaluation set of building tasks with automatic checks.
-2. IFC and DXF import.
+2. Wider IFC and DXF import (BRep, mapped geometry, curved walls).
 3. Norm data the rules need, verified by an engineer.
