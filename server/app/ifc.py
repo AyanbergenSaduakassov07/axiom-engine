@@ -61,6 +61,9 @@ def _spec(eid: str, el: dict[str, Any]) -> dict[str, Any]:
             for k in ("offset", "width", "height", "sill", "fire_rating")
             if k in el
         }
+    if kind == "column":
+        spec = {"type": "column", "name": eid, "x": el["at"][0], "y": el["at"][1]}
+        return spec | {k: el[k] for k in ("width", "depth", "height") if k in el}
     if kind == "space":
         return {
             "type": "space",

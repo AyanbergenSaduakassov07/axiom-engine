@@ -102,6 +102,10 @@ def create_app(store: Store, token: str) -> FastAPI:
             raise HTTPException(409, str(exc)) from exc
         return Response(data, media_type="application/x-step")
 
+    @api.post("/projects/{project_id}/redo")
+    def redo(project_id: str, body: Undo, user: Human) -> dict:
+        return {"head": store.redo(project_id, body.head, user)}
+
     @api.get("/projects/{project_id}/dxf")
     def dxf(project_id: str) -> Response:
         return Response(

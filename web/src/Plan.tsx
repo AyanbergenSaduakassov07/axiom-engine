@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, ty
 import type { Sizes } from './sizes'
 import type { Diff, Element, Model, Point } from './api'
 
-export type Tool = 'select' | 'wall' | 'door' | 'window'
+export type Tool = 'select' | 'wall' | 'door' | 'window' | 'column' | 'axis' | 'move' | 'copy' | 'measure'
 type Mark = 'added' | 'changed' | 'removed' | undefined
 
 type Props = {
@@ -20,7 +20,26 @@ type Props = {
   sizes: Sizes
 }
 
-const ORDER = ['slab', 'roof', 'space', 'wall', 'door', 'window']
+const ORDER = ['slab', 'roof', 'space', 'wall', 'door', 'window', 'column']
+const DRAGS = ['wall', 'axis', 'move', 'copy', 'measure'] // tools that take two points
+
+/** Where two axes cross, for snapping. */
+function crossing(a: Element, b: Element): Point | undefined {
+  const [[x1, y1], [x2, y2], [x3, y3], [x4, y4]] = [a.start!, a.end!, b.start!, b.end!]
+  const d = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4)
+  if (Math.abs(d) < 1e-9) return undefined
+  const t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / d
+  return [x1 + t * (x2 - x1), y1 + t * (y2 - y1)]
+}
+
+/** Vertical axes are numbered and horizontal ones lettered. */
+function axisName(model: Model, [ax, ay]: Point, [bx, by]: Point) {
+  const used = new Set(Object.values(model.elements).filter((e) => e.type === 'grid').map((e) => e.name))
+  const vertical = Math.abs(by - ay) > Math.abs(bx - ax)
+  let i = 0
+  while (used.has(vertical ? String(i + 1) : String.fromCharCode(65 + (i % 26)))) i += 1
+  return vertical ? String(i + 1) : String.fromCharCode(65 + (i % 26))
+}
 const newId = (kind: string) => `${kind}_${crypto.randomUUID().slice(0, 6)}`
 const round = (v: number) => Math.round(v * 10) / 10
 const mm = (metres: number) => Math.round(metres * 1000)
@@ -57,6 +76,7 @@ export default function Plan({ model, before, diff, level, tool, fit, hidden, se
   const setStart = (point?: Point) => setFirst(point && { key: `${tool} ${level}`, point })
   const [cursor, setCursor] = useState<Point>([0, 0])
   const [typed, setTyped] = useState('') // wall length in mm, typed while drawing
+  const [measured, setMeasured] = useState<[Point, Point]>()
   const pan = useRef<{ x: number; y: number }>(null)
   const h = (view.w * size.height) / size.width
 
@@ -71,7 +91,7 @@ export default function Plan({ model, before, diff, level, tool, fit, hidden, se
     latest.current = model
   }, [model])
   useEffect(() => {
-    const points = Object.values(latest.current.elements).flatMap((el) => el.points ?? (el.start ? [el.start, el.end!] : []))
+    const points = Object.values(latest.current.elements).flatMap((el) => el.points ?? (el.start ? [el.start, el.end!] : el.at ? [el.at] : []))
     if (!points.length) return
     const box = svg.current!.getBoundingClientRect()
     const xs = points.map((p) => p[0])
@@ -119,12 +139,16 @@ export default function Plan({ model, before, diff, level, tool, fit, hidden, se
   }
 
   const snap = (p: Point, ortho: boolean): Point => {
-    for (const el of Object.values(model.elements)) {
-      const mid: Point[] = el.start ? [[(el.start[0] + el.end![0]) / 2, (el.start[1] + el.end![1]) / 2]] : []
-      for (const end of el.level === level && el.start ? [el.start, el.end!, ...mid] : []) {
-        if (Math.hypot(end[0] - p[0], end[1] - p[1]) < view.w / 80) return end
-      }
+    const elements = Object.values(model.elements)
+    const axes = elements.filter((el) => el.type === 'grid')
+    const marks: Point[] = axes.flatMap((a, i) => [a.start!, a.end!, ...axes.slice(i + 1).flatMap((b) => { const x = crossing(a, b); return x ? [x] : [] })])
+    for (const el of elements) {
+      if (el.level !== level) continue
+      if (el.at) marks.push(el.at)
+      if (el.start) marks.push(el.start, el.end!, [(el.start[0] + el.end![0]) / 2, (el.start[1] + el.end![1]) / 2])
     }
+    const near = marks.find((m) => Math.hypot(m[0] - p[0], m[1] - p[1]) < view.w / 80)
+    if (near) return near
     let [x, y] = [round(p[0]), round(p[1])]
     if (ortho && start) {
       if (Math.abs(x - start[0]) > Math.abs(y - start[1])) y = start[1]
@@ -159,6 +183,27 @@ export default function Plan({ model, before, diff, level, tool, fit, hidden, se
       drawWall(p)
       setTyped('')
       setStart(p)
+    } else if (tool === 'axis' || tool === 'measure') {
+      const p = snap(raw, e.shiftKey)
+      if (!start) {
+        setMeasured(undefined)
+        return setStart(p)
+      }
+      if (tool === 'measure') setMeasured([start, p])
+      else onDraw({ op: 'grid.create', id: newId('axis'), name: axisName(model, start, p), start, end: p })
+      setStart(undefined)
+    } else if (tool === 'move' || tool === 'copy') {
+      const target = model.elements[selected]
+      const hit = (e.target as SVGElement).closest('[data-id]')?.getAttribute('data-id')
+      if (!target) return onSelect(hit ?? '')
+      const p = snap(raw, e.shiftKey)
+      if (!start) return setStart(p)
+      const [dx, dy] = [Math.round((p[0] - start[0]) * 1000) / 1000, Math.round((p[1] - start[1]) * 1000) / 1000]
+      const op = tool === 'copy' ? 'element.copy' : target.type === 'wall' ? 'wall.move' : 'element.move'
+      if (dx || dy) onDraw({ op, id: selected, dx, dy, ...(tool === 'copy' && { new_id: newId(target.type) }) })
+      setStart(undefined)
+    } else if (tool === 'column') {
+      onDraw({ op: 'column.create', id: newId('column'), level, at: snap(raw, false), ...sizes.column })
     } else if (tool === 'door' || tool === 'window') {
       const hit = hitWall(model, level, raw)
       if (!hit) return
@@ -172,7 +217,7 @@ export default function Plan({ model, before, diff, level, tool, fit, hidden, se
 
   const removed = (diff?.removed ?? []).map((id) => [id, before!.elements[id]] as const)
   const all = [...Object.entries(model.elements), ...removed]
-    .filter(([, el]) => el.type !== 'level' && !hidden.has(el.type))
+    .filter(([, el]) => el.type !== 'level' && el.type !== 'grid' && !hidden.has(el.type))
     .filter(([, el]) => (el.level ?? (model.elements[el.wall!] ?? before?.elements[el.wall!])?.level) === level)
     .sort(([, a], [, b]) => ORDER.indexOf(a.type) - ORDER.indexOf(b.type))
   const mark = (id: string): Mark => (['added', 'changed', 'removed'] as const).find((k) => diff?.[k].includes(id))
@@ -180,6 +225,14 @@ export default function Plan({ model, before, diff, level, tool, fit, hidden, se
   const shape = (id: string, el: Element): ReactNode => {
     const m = mark(id)
     const cls = `el ${el.type} ${m ?? ''} ${id === selected ? 'selected' : ''}`
+    if (el.at) {
+      const [w, d] = [el.width ?? 0.4, el.depth ?? 0.4]
+      return (
+        <g key={id} data-id={id} className={cls}>
+          <rect x={el.at[0] - w / 2} y={-el.at[1] - d / 2} width={w} height={d} />
+        </g>
+      )
+    }
     if (el.points) {
       const cx = el.points.reduce((s, p) => s + p[0], 0) / el.points.length
       const cy = el.points.reduce((s, p) => s + p[1], 0) / el.points.length
@@ -250,7 +303,32 @@ export default function Plan({ model, before, diff, level, tool, fit, hidden, se
       </defs>
       <rect x={view.x} y={view.y} width={view.w} height={h} fill="url(#major)" />
       {all.map(([id, el]) => shape(id, el))}
-      {tool === 'wall' && start && <line className="rubber" x1={start[0]} y1={-start[1]} x2={cursor[0]} y2={-cursor[1]} />}
+      {!hidden.has('grid') &&
+        Object.entries(model.elements)
+          .filter(([, el]) => el.type === 'grid')
+          .map(([id, el]) => {
+            const [[ax, ay], [bx, by]] = [el.start!, el.end!]
+            const length = Math.hypot(bx - ax, by - ay)
+            const [cx, cy] = [ax - ((bx - ax) / length) * 0.4, ay - ((by - ay) / length) * 0.4]
+            return (
+              <g key={id} data-id={id} className={`axis ${mark(id) ?? ''} ${id === selected ? 'selected' : ''}`}>
+                <line x1={ax} y1={-ay} x2={bx} y2={-by} />
+                <circle cx={cx} cy={-cy} r={0.4} />
+                <text x={cx} y={-cy} dy="0.13">
+                  {el.name}
+                </text>
+              </g>
+            )
+          })}
+      {tool === 'measure' && measured && (
+        <g className="measure">
+          <line x1={measured[0][0]} y1={-measured[0][1]} x2={measured[1][0]} y2={-measured[1][1]} />
+          <text x={(measured[0][0] + measured[1][0]) / 2} y={-(measured[0][1] + measured[1][1]) / 2 - 0.15}>
+            {mm(Math.hypot(measured[1][0] - measured[0][0], measured[1][1] - measured[0][1]))} mm
+          </text>
+        </g>
+      )}
+      {DRAGS.includes(tool) && start && <line className="rubber" x1={start[0]} y1={-start[1]} x2={cursor[0]} y2={-cursor[1]} />}
       {tool === 'wall' && start && typed && (
         <text className="typed" x={cursor[0]} y={-cursor[1] - 0.3}>
           {typed} mm ⏎

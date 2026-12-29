@@ -81,6 +81,34 @@ class WindowCreate(Op):
     sill: float = Field(0.9, ge=0, le=6)
 
 
+class ColumnCreate(Op):
+    op: Literal["column.create"]
+    id: Id
+    level: Id
+    at: Point
+    width: float = Field(0.4, ge=0.1, le=3)
+    depth: float = Field(0.4, ge=0.1, le=3)
+    height: float | None = Field(None, ge=0.5, le=12)
+
+
+class GridCreate(Op):
+    """A named axis line, the reference every construction drawing starts from."""
+
+    op: Literal["grid.create"]
+    id: Id
+    name: str = Field(min_length=1, max_length=8)
+    start: Point
+    end: Point
+
+
+class Shift(Op):
+    op: Literal["element.move", "element.copy"]
+    id: Id
+    dx: Coord
+    dy: Coord
+    new_id: Id | None = None  # element.copy only
+
+
 class SpaceCreate(Op):
     op: Literal["space.create"]
     id: Id
@@ -103,6 +131,7 @@ EDITABLE = {
     "roof": {"thickness"},
     "door": {"width", "height", "offset"},
     "window": {"width", "height", "offset", "sill"},
+    "column": {"width", "depth", "height"},
 }
 
 
@@ -114,6 +143,7 @@ class ElementSet(Op):
     width: float | None = Field(None, ge=0.3, le=6)
     offset: float | None = Field(None, ge=0, le=300)
     sill: float | None = Field(None, ge=0, le=6)
+    depth: float | None = Field(None, ge=0.1, le=3)
 
 
 class Delete(Op):
@@ -129,6 +159,9 @@ Operation = Annotated[
     | DoorCreate
     | WindowCreate
     | SpaceCreate
+    | ColumnCreate
+    | GridCreate
+    | Shift
     | PropertySet
     | ElementSet
     | Delete,
@@ -201,6 +234,8 @@ def apply(doc: dict[str, Any], operations: list[dict[str, Any]]) -> dict[str, An
     for op in parsed:
         if isinstance(op, WallMove):
             _move_wall(elements, op.id, op.dx, op.dy)
+        elif isinstance(op, Shift):
+            _shift(elements, op)
         elif isinstance(op, Delete):
             if elements.pop(op.id, None) is None:
                 raise OperationError(f"element.delete: no element '{op.id}'")
@@ -228,6 +263,35 @@ def apply(doc: dict[str, Any], operations: list[dict[str, Any]]) -> dict[str, An
     return {"elements": elements}
 
 
+def _shift(elements: dict[str, Any], op: Shift) -> None:
+    """Move or copy one element as it is; joined walls are not stretched (wall.move does that)."""
+    el = elements.get(op.id)
+    if el is None or el["type"] in ("level", "door", "window"):
+        raise OperationError(
+            f"{op.op}: '{op.id}' cannot be moved; openings move by offset"
+        )
+
+    def moved(point: list[float]) -> list[float]:
+        return [round(point[0] + op.dx, 4), round(point[1] + op.dy, 4)]
+
+    result = {k: moved(v) if k in ("start", "end", "at") else v for k, v in el.items()}
+    if "points" in el:
+        result["points"] = [moved(p) for p in el["points"]]
+    if op.op == "element.move":
+        elements[op.id] = result
+        return
+    if not op.new_id or op.new_id in elements:
+        raise OperationError("element.copy: give a new_id that is not used")
+    elements[op.new_id] = result
+    # a copied wall keeps its doors and windows
+    hosted = [(k, v) for k, v in elements.items() if v.get("wall") == op.id]
+    for index, (_, opening) in enumerate(hosted):
+        name = f"{op.new_id}_o{index}"
+        if name in elements:
+            raise OperationError(f"element.copy: id '{name}' is already used")
+        elements[name] = {**opening, "wall": op.new_id}
+
+
 def _check(elements: dict[str, Any]) -> None:
     """Whole-model rules, so a later move or delete cannot leave a broken reference behind."""
     if len(elements) > MAX_ELEMENTS:
@@ -241,6 +305,8 @@ def _check(elements: dict[str, Any]) -> None:
                 raise OperationError(f"'{eid}': outline is flat or crosses itself")
     openings: dict[str, list[tuple[float, float, str]]] = {}
     for eid, el in elements.items():
+        if el["type"] == "grid" and math.dist(el["start"], el["end"]) < 0.5:
+            raise OperationError(f"'{eid}': axis shorter than 0.5 m")
         if el["type"] == "wall" and math.dist(el["start"], el["end"]) < 0.1:
             raise OperationError(f"'{eid}': wall shorter than 0.1 m")
         if el["type"] in ("door", "window"):

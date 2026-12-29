@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS restore(project TEXT NOT NULL, number INTEGER NOT NUL
   same_as INTEGER NOT NULL, PRIMARY KEY(project, number));
 CREATE TABLE IF NOT EXISTS restore(project TEXT NOT NULL, number INTEGER NOT NULL,
   same_as INTEGER NOT NULL, PRIMARY KEY(project, number));
+CREATE TABLE IF NOT EXISTS undone(project TEXT NOT NULL, target INTEGER NOT NULL,
+  source INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS proposal(id TEXT PRIMARY KEY, project TEXT NOT NULL, base INTEGER NOT NULL,
   operations TEXT NOT NULL, result TEXT NOT NULL, diff TEXT NOT NULL, digest TEXT NOT NULL,
   state TEXT NOT NULL, author TEXT NOT NULL, run_id TEXT, note TEXT NOT NULL, read_set TEXT NOT NULL,
@@ -244,7 +246,30 @@ class Store:
             db.execute(
                 "INSERT INTO restore VALUES(?,?,?)", (project_id, head + 1, target)
             )
+            db.execute(
+                "INSERT INTO undone VALUES(?,?,?)", (project_id, target, current)
+            )
             self._event(db, project_id, user, "undone", {"revision": head})
+            return head + 1
+
+    def redo(self, project_id: str, expected_head: int, user: str) -> int:
+        """Bring back what the last undo removed; nothing to redo after a new change."""
+        with self._tx() as db:
+            head = self._project(db, project_id)["head"]
+            if head != expected_head:
+                raise Refused("the model changed; reload")
+            row = db.execute(
+                "SELECT source FROM undone WHERE project=? AND target=? ORDER BY rowid DESC",
+                (project_id, self._original(db, project_id, head)),
+            ).fetchone()
+            if row is None:
+                raise Refused("nothing to redo")
+            doc = self._doc(db, project_id, row[0])
+            self._advance(db, project_id, head, doc, f"redo of revision {row[0]}")
+            db.execute(
+                "INSERT INTO restore VALUES(?,?,?)", (project_id, head + 1, row[0])
+            )
+            self._event(db, project_id, user, "redone", {"revision": head})
             return head + 1
 
     # ---- internals -------------------------------------------------------------------------------

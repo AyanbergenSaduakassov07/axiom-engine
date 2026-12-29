@@ -11,13 +11,16 @@ Written by the AI that built the app, reading it as a civil engineer and as an A
 | No sizes for the active tool | High | Fixed: options bar |
 | Could not add a level | High | Fixed (stacked in creation order) |
 | No midpoint snap | Medium | Fixed |
-| No axis grid (A, B, 1, 2), which every construction drawing starts from | High | Open |
-| No columns, beams, stairs, openings in slabs | High | Open |
-| No move, copy, rotate, mirror, offset, trim | High | Open |
+| No axis grid (A, B, 1, 2), which every construction drawing starts from | High | Fixed on the plan and DXF; not in the IFC file yet |
+| No columns | High | Fixed, in plan, 3D, IFC and DXF |
+| No beams, stairs, openings in slabs | High | Open |
+| No move or copy | High | Fixed |
+| No rotate, mirror, offset, trim | Medium | Open |
 | No rooms, slabs or roofs drawn by hand (agents only) | Medium | Open |
-| No measure tool, sections, elevations with dimensions, or title block | Medium | Open |
+| No measure tool | Medium | Fixed |
+| No sections, elevations with dimensions, or title block | Medium | Open |
 | Walls have no layers or materials; no quantities schedule | Medium | Open |
-| No redo | Medium | Open |
+| No redo | Medium | Fixed |
 | Cannot import IFC or DXF | High for real projects | Open |
 | Norm checks are draft rules and mostly "not evaluated" on small models | High | Open: needs model data and an engineer to verify rules |
 
@@ -36,10 +39,10 @@ Written by the AI that built the app, reading it as a civil engineer and as an A
 | Swarm runs one task at a time; plan cannot be edited | Medium | Open |
 | Chat and usage are lost on restart; no streaming of partial text | Medium | Open |
 | No spending cap per swarm | Medium | Open |
-| No evaluation set measuring whether agents model correctly | High | Open: docs/EVALS.md |
+| No evaluation set measuring whether agents model correctly | High | Started: two tasks (docs/EVALS.md); needs many more |
 
 ## Next, in order
-1. Axis grid, move/copy/offset, columns and stairs.
+1. Beams and stairs; rotate, mirror, offset and trim; IfcGrid in the IFC file.
 2. An evaluation set of building tasks with automatic checks.
 3. IFC and DXF import.
 4. Norm data the rules need, verified by an engineer.

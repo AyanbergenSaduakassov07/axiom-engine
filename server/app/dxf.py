@@ -9,7 +9,7 @@ from ezdxf.enums import TextEntityAlignment
 
 # layer name -> AutoCAD colour index
 LAYERS = {
-    "A-WALL": 7, "A-DOOR": 30, "A-GLAZ": 5, "A-FLOR": 8, "A-ROOF": 9, "A-AREA": 3, "A-DIMS": 2,
+    "A-WALL": 7, "A-DOOR": 30, "A-GLAZ": 5, "A-FLOR": 8, "A-ROOF": 9, "A-AREA": 3, "A-DIMS": 2, "S-COLS": 1, "A-GRID": 4,
 }  # fmt: skip
 
 
@@ -26,8 +26,9 @@ def to_dxf(doc: dict[str, Any]) -> bytes:
         points = [
             p
             for e in elements.values()
-            if e.get("level") == level
-            for p in e.get("points") or [e["start"], e["end"]]
+            if e.get("level") == level or e["type"] == "grid"
+            for p in e.get("points")
+            or ([e["at"]] if "at" in e else [e["start"], e["end"]])
         ]
         left = min((p[0] for p in points), default=0.0)
         width = max((p[0] for p in points), default=0.0) - left
@@ -42,8 +43,23 @@ def to_dxf(doc: dict[str, Any]) -> bytes:
 
 def _draw_level(msp: Any, elements: dict, level: str, dx: float, left: float) -> None:
     on_level = {k: e for k, e in elements.items() if e.get("level") == level}
+    for axis in (e for e in elements.values() if e["type"] == "grid"):
+        _draw_axis(msp, axis, dx)
     for key, element in on_level.items():
         kind = element["type"]
+        if kind == "column":
+            (x, y), w, d = (
+                element["at"],
+                element.get("width", 0.4) / 2,
+                element.get("depth", 0.4) / 2,
+            )
+            corners = [
+                (x - w + dx, y - d),
+                (x + w + dx, y - d),
+                (x + w + dx, y + d),
+                (x - w + dx, y + d),
+            ]
+            msp.add_lwpolyline(corners, close=True, dxfattribs={"layer": "S-COLS"})
         if kind == "wall":
             hosted = [e for e in elements.values() if e.get("wall") == key]
             _draw_wall(msp, element, hosted, dx)
@@ -61,6 +77,22 @@ def _draw_level(msp: Any, elements: dict, level: str, dx: float, left: float) ->
                 label.dxf.layer = "A-AREA"
     title = msp.add_text(elements[level].get("name") or level, height=0.35)
     title.set_placement((dx + left, -2.0))
+
+
+def _draw_axis(msp: Any, axis: dict, dx: float) -> None:
+    (ax, ay), (bx, by) = axis["start"], axis["end"]
+    length = math.dist((ax, ay), (bx, by))
+    ux, uy = (bx - ax) / length, (by - ay) / length
+    msp.add_line(
+        (ax + dx, ay),
+        (bx + dx, by),
+        dxfattribs={"layer": "A-GRID", "linetype": "CENTER"},
+    )
+    bubble = (ax - ux * 0.4 + dx, ay - uy * 0.4)
+    msp.add_circle(bubble, 0.4, dxfattribs={"layer": "A-GRID"})
+    label = msp.add_text(axis["name"], height=0.35)
+    label.set_placement(bubble, align=TextEntityAlignment.MIDDLE_CENTER)
+    label.dxf.layer = "A-GRID"
 
 
 def _draw_wall(msp: Any, wall: dict, openings: list[dict], dx: float) -> None:

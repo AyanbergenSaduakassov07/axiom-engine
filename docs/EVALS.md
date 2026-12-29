@@ -24,3 +24,13 @@ Every bug from a pilot becomes a task here. Multi-agent stays off unless it beat
 
 ## Status
 Unit tests cover the proposal rules and wall moves. One manual run on 2026-12-29: Claude Code (Haiku) built a two-room house from one prompt in about 22 seconds. The 10-task set is not implemented yet (P5). Flat roofs exist (task 6); stairs do not (task 7).
+
+## What runs today
+`cd server && PYTHONPATH=. uv run python -m evals.run` (spends your quota; defaults to Haiku, low effort).
+
+| Date | Agent | Task | Result |
+|---|---|---|---|
+| 2026-12-29 | Claude Haiku, low | 5 x 4 m room with door and named space | 5/5, 12 s |
+| 2026-12-29 | Claude Haiku, low | 3 x 3 column grid at 6 m with axes | 4/4, 11 s |
+
+Two easy tasks, one run each: this shows the pipeline works, not that agents model reliably.

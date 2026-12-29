@@ -40,6 +40,12 @@ function shapes(id: string, el: Element, model: Model, levels: ReturnType<typeof
     return [along(wall, el.offset!, el.offset! + el.width!, base, base + el.height!, (wall.thickness ?? 0.2) * 0.4)]
   }
   const level = levels.get(el.level!)!
+  if (el.at) {
+    const height = el.height ?? level.height
+    const geometry = new THREE.BoxGeometry(el.width ?? 0.4, el.depth ?? 0.4, height)
+    geometry.translate(el.at[0], el.at[1], level.z + height / 2)
+    return [geometry]
+  }
   if (el.points) {
     const shape = new THREE.Shape(el.points.map(([x, y]) => new THREE.Vector2(x, y)))
     const thickness = el.type === 'space' ? 0.01 : el.thickness!
@@ -168,7 +174,7 @@ export default function Viewport({ model, before, diff, view, fit, nav, theme, h
     for (const id of [...Object.keys(model.elements), ...(diff?.removed ?? [])]) {
       const from = source(id)
       const el = from.elements[id]
-      if (el.type === 'level' || hidden.has(el.type)) continue
+      if (el.type === 'level' || el.type === 'grid' || hidden.has(el.type)) continue
       const mark: Mark = (['added', 'changed', 'removed'] as const).find((k) => diff?.[k].includes(id))
       for (const geometry of shapes(id, el, from, elevations(from))) {
         const ghost = el.type === 'space' || el.type === 'window' || mark === 'removed'

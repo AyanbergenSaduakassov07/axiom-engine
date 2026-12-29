@@ -3,6 +3,8 @@ export type Element = {
   type: string
   level?: string
   start?: Point
+  at?: Point
+  depth?: number
   end?: Point
   points?: Point[]
   wall?: string

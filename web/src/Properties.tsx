@@ -1,8 +1,9 @@
 import type { Element } from './api'
 
 // shown in millimetres, the unit used on construction drawings
-const LENGTHS = ['thickness', 'height', 'width', 'offset', 'sill']
+const LENGTHS = ['thickness', 'height', 'width', 'offset', 'sill', 'depth']
 const EDITABLE: Record<string, string[]> = {
+  column: ['width', 'depth', 'height'],
   wall: ['thickness', 'height'],
   slab: ['thickness'],
   roof: ['thickness'],

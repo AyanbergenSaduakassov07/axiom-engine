@@ -21,8 +21,21 @@ const TOOLS: { tool: Tool; label: string; keys: string; icon: IconName }[] = [
   { tool: 'wall', label: 'Wall', keys: 'WA', icon: 'wall' },
   { tool: 'door', label: 'Door', keys: 'DR', icon: 'door' },
   { tool: 'window', label: 'Window', keys: 'WN', icon: 'window' },
+  { tool: 'column', label: 'Column', keys: 'CL', icon: 'column' },
+  { tool: 'axis', label: 'Axis', keys: 'GR', icon: 'axis' },
+  { tool: 'move', label: 'Move', keys: 'MV', icon: 'move' },
+  { tool: 'copy', label: 'Copy', keys: 'CO', icon: 'copy' },
+  { tool: 'measure', label: 'Measure', keys: 'DI', icon: 'measure' },
 ]
-const TYPES = ['wall', 'door', 'window', 'slab', 'roof', 'space']
+const HINTS: Partial<Record<Tool, string>> = {
+  select: 'Click to select.',
+  column: 'Click to place a column.',
+  axis: 'Click the two ends of an axis. Vertical axes are numbered, horizontal ones lettered.',
+  move: 'Select an element, click a base point, then the target.',
+  copy: 'Select an element, click a base point, then where the copy goes.',
+  measure: 'Click two points to measure.',
+}
+const TYPES = ['wall', 'door', 'window', 'column', 'slab', 'roof', 'space', 'grid']
 
 const startTheme = (): Theme =>
   (localStorage.getItem('axiom-theme') as Theme) ?? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
@@ -101,7 +114,7 @@ export default function App() {
     if (waiting) return setError('Approve or reject the waiting proposal before drawing.')
     if (drawing.current) return setError('Still saving the last element; click again.')
     drawing.current = true
-    const operations = levels.length ? [operation] : [{ op: 'level.create', id: 'L1' }, operation]
+    const operations = levels.length || !String(operation.op).match(/^(wall|column)/) ? [operation] : [{ op: 'level.create', id: 'L1' }, operation]
     run(() => request(`/projects/${project.id}/edit`, { base: project.head, operations })).then(() => (drawing.current = false))
   }
 
@@ -130,6 +143,8 @@ export default function App() {
 
   const undo = () => project?.head && run(() => request(`/projects/${project.id}/undo`, { head: project.head }))
 
+  const redo = () => project && run(() => request(`/projects/${project.id}/redo`, { head: project.head }))
+
   const download = async (format: 'ifc' | 'dxf') => {
     const blob = await (await request(`/projects/${project!.id}/${format}`)).blob()
     const link = document.createElement('a')
@@ -145,7 +160,8 @@ export default function App() {
       if ((e.target as HTMLElement).closest('input, textarea, select')) return
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault()
-        undo()
+        if (e.shiftKey) redo()
+        else undo()
         return
       }
       if (e.metaKey || e.ctrlKey) return
@@ -233,6 +249,10 @@ export default function App() {
             <Icon name="undo" size={22} />
             Undo
           </button>
+          <button className="big" title="Redo (Cmd Shift Z)" disabled={!project?.head} onClick={redo}>
+            <Icon name="redo" size={22} />
+            Redo
+          </button>
           <small>Modify</small>
         </div>
         <div role="group" aria-label="View">
@@ -287,6 +307,17 @@ export default function App() {
               </details>
             </li>
           ))}
+        </ul>
+        <ul className="tree">
+          {elements
+            .filter(([, el]) => el.type === 'grid')
+            .map(([id, el]) => (
+              <li key={id}>
+                <button aria-current={id === picked} onClick={() => setPicked(id)}>
+                  <span className="kind">axis</span> {el.name}
+                </button>
+              </li>
+            ))}
         </ul>
         <div className="panel-title">Properties</div>
         {selection && selection.type !== 'level' ? (
@@ -358,7 +389,7 @@ export default function App() {
       <footer className="statusbar">
         <span className="coords">{plan ? cursor : ''}</span>
         <span>
-          {tool === 'wall' ? 'Click wall points, or type a length in mm and press Enter. Shift locks ortho, Esc ends.' : tool === 'select' ? 'Click to select.' : `Click a wall to place a ${tool}.`}
+          {tool === 'wall' ? 'Click wall points, or type a length in mm and press Enter. Shift locks ortho, Esc ends.' : HINTS[tool] ?? `Click a wall to place a ${tool}.`}
         </span>
         <span className="spacer" />
         <span>Revision {project?.head ?? '-'}</span>
