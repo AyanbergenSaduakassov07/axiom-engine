@@ -42,7 +42,7 @@ Written by the AI that built the app, reading it as a civil engineer and as an A
 | Usage totals and the swarm plan are lost on restart | Medium | Fixed: plan, totals and last caps are kept in `chat.sqlite`; a task that had not finished comes back queued |
 | No streaming of partial text | Medium | Fixed for Claude Code and the API agent; Codex's JSON stream has no text deltas, so its reply appears when complete |
 | No spending cap per swarm | Medium | Fixed: max tasks and max tokens; no further task starts past either (a running task is not cut off) |
-| No evaluation set measuring whether agents model correctly | High | Started: two tasks (docs/EVALS.md); needs many more |
+| No evaluation set measuring whether agents model correctly | High | Started: ten building evals (docs/EVALS.md, first Haiku run 9/10); needs more runs and IFC-file grading |
 
 ## Next, in order
 1. An evaluation set of building tasks with automatic checks.

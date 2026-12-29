@@ -3,7 +3,7 @@
 Order matters; no dates until stage 1 shows real speed.
 
 ## Where it stands (2026-12-29)
-Works on one machine: type a request in the app (your own Claude Code) or in your terminal, review the change in 3D, approve, export IFC. Branch `agent/p0-scaffold`, not pushed. CI has never run.
+Works on one machine: type a request in the app (your own Claude Code or Codex) or in your terminal, review the change in 3D/2D, approve, export IFC/DXF/CSV quantities, or import IFC/DXF as a proposal. 196 server tests pass; web lint and build pass. Pushed from `agent/p0-scaffold` to `origin/main` (`AyanbergenSaduakassov07/axiom-agents`); CI status pending.
 
 | Stage | Result | State |
 |---|---|---|
