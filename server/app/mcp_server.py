@@ -1,5 +1,6 @@
 """Tools for the user's own agent (stdio). It can read and propose; it has no way to apply."""
 
+import os
 from typing import Any
 
 from fastmcp import FastMCP
@@ -37,7 +38,8 @@ Operations (field `op`; you choose each new `id`, and may use it later in the sa
  opening.create {id, slab, points}  (hole through a slab or roof, inside its outline; above a stair
    cut the floor slab of the level the stair climbs to; it moves and copies with its slab)
  element.delete {id}  (delete a wall's doors and windows, or a slab's openings, too)
-If the request is ambiguous, ask or state your assumption in `note`. No engineering checks are run.
+If the request is ambiguous, ask or state your assumption in `note`. Proposing does not check the
+design; the app may run draft norm checks afterwards, and an unrun check means unknown, never pass.
 Work like a careful civil engineer: keep rooms closed, hosted openings inside their walls, and state
 dimensions and assumptions. No building-code text is loaded yet, so never say a design complies with a
 norm, and never quote a clause or value from memory as a requirement. After proposing, run check_proposal
@@ -74,7 +76,9 @@ def create_server(store: Store) -> FastMCP:
 
         Operation list and fields are in this server's instructions.
         """
-        p = call(store.propose, project_id, base, operations, "agent", note)
+        # set by the app for a run it launched; the agent cannot choose it
+        run_id = os.environ.get("AXIOM_RUN_ID") or None
+        p = call(store.propose, project_id, base, operations, "agent", note, run_id)
         return {"proposal_id": p["id"], "state": p["state"], "diff": p["diff"]}
 
     @mcp.tool

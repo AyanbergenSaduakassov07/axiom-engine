@@ -117,6 +117,11 @@ export default function App() {
   // a newer proposal must never slide under the Approve button
   const waiting = pending.find((p) => p.id === pinned) ?? pending.at(-1)
   if (waiting && waiting.id !== pinned) setPinned(waiting.id)
+  // newest first: a stale one with a newer twin was already rebased
+  const stale = project?.proposals.find(
+    (p, i, all) => p.state === 'STALE' && !all.slice(0, i).some((q) => JSON.stringify(q.operations) === JSON.stringify(p.operations)),
+  )
+  const card = waiting ?? stale
 
   const preview = Boolean(waiting && showAfter)
   const shown = preview ? waiting!.result : (project?.model ?? { elements: {} })
@@ -411,10 +416,10 @@ export default function App() {
 
       <Dock dock={dock}>
         <Harness projectId={project?.id ?? ''} connect={connect} selection={selection ? picked : ''}>
-          {waiting && (
+          {card && (
             <>
-              <Card proposal={waiting} before={project!.model} head={project!.head} run={run} />
-              {pending.length > 1 && (
+              <Card proposal={card} before={project!.model} head={project!.head} run={run} />
+              {waiting && pending.length > 1 && (
                 <button onClick={() => setPinned(pending[(pending.indexOf(waiting) + 1) % pending.length].id)}>
                   Next proposal ({pending.length} waiting)
                 </button>

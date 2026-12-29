@@ -159,8 +159,10 @@ def command(
     resume: str = "",
     base_url: str = "",
     effort: str = "",
+    run_id: str = "",
 ) -> list:
     env = {"AXIOM_DATA_DIR": str(data), "PYTHONPATH": str(SERVER)}
+    env |= {"AXIOM_RUN_ID": run_id} if run_id else {}
     mcp = {"command": sys.executable, "args": ["-m", "app.mcp_server"], "env": env}
     if provider == "api":
         return [sys.executable, "-m", "app.api_agent", base_url, model, effort]
