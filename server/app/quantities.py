@@ -7,6 +7,8 @@ from typing import Any
 
 import shapely
 
+from app.wall_types import WALL_TYPES
+
 COLUMNS = (
     "section", "level", "item", "count", "length_m", "area_gross_m2", "openings_m2",
     "area_net_m2", "volume_m3",
@@ -18,10 +20,14 @@ NOTES = (
         "Walls: gross area = axis length x height, net = gross minus door and window openings,"
         " volume = net area x thickness. Overlaps at joints and with columns or slabs are not deducted."
     ),
+    (
+        "Materials: typed walls only, net wall area x layer thickness. Wall types are illustrative,"
+        " not checked against KZ norms; no thermal performance is claimed."
+    ),
     "Slabs, roofs, rooms: plan area of the outline (roof slope is not modelled).",
     "Not checked against a KZ estimating norm.",
 )
-SECTIONS = ("wall", "door", "window", "slab", "roof", "room", "column")
+SECTIONS = ("wall", "door", "window", "slab", "roof", "room", "column", "material")
 # grid axes and levels carry no quantity
 KNOWN = {"level", "grid", "wall", "door", "window", "slab", "roof", "space", "column"}
 
@@ -94,9 +100,18 @@ def _wall(add: Any, wall: dict, height: float, openings: list[dict]) -> None:
     gross = length * height
     holes = sum(o["width"] * o["height"] for o in openings)
     side = "external" if wall.get("external") else "internal"
+    item = f"{side} {_mm(wall['thickness'])} mm"
+    if "wall_type" in wall:
+        name, layers = WALL_TYPES[wall["wall_type"]]
+        item += f", {name}"
+        volumes: dict[str, float] = {}
+        for material, thickness in layers:
+            volumes[material] = volumes.get(material, 0) + (gross - holes) * thickness
+        for material, volume in volumes.items():  # count = walls that contain it
+            add("material", material, volume_m3=volume)
     add(
         "wall",
-        f"{side} {_mm(wall['thickness'])} mm",
+        item,
         length_m=length,
         area_gross_m2=gross,
         openings_m2=holes,

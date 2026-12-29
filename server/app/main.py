@@ -23,6 +23,7 @@ from app.quantities import to_csv
 from app.quota import quota
 from app.runner import AgentRun, Connection, QueuedTask
 from app.store import Refused, Store
+from app.wall_types import WALL_TYPES, thickness
 
 WEB = Path(__file__).resolve().parents[2] / "web" / "dist"
 
@@ -92,6 +93,13 @@ def create_app(store: Store, token: str) -> FastAPI:
             "command": f"claude mcp add axiom -e AXIOM_DATA_DIR={shlex.quote(data)} -- {run}",
             "json": json.dumps({"mcpServers": {"axiom": config}}, indent=2),
         }
+
+    @api.get("/wall-types")
+    def wall_types() -> list[dict]:
+        return [
+            {"id": k, "name": name, "thickness": thickness(k)}
+            for k, (name, _) in WALL_TYPES.items()
+        ]
 
     @api.get("/projects")
     def projects() -> list[dict]:

@@ -10,6 +10,7 @@ import ifcopenshell.validate
 
 from app.authoring import Building
 from app.model import stair_steps
+from app.wall_types import WALL_TYPES
 
 
 def to_ifc(project_id: str, name: str, doc: dict[str, Any]) -> Building:
@@ -64,6 +65,9 @@ def _spec(eid: str, el: dict[str, Any], storey_height: float) -> dict[str, Any]:
             "to": el["end"],
             "name": eid,
         }
+        if "wall_type" in el:
+            spec["wall_type"] = el["wall_type"]
+            spec["layer_set"], spec["layers"] = WALL_TYPES[el["wall_type"]]
         return spec | {k: el[k] for k in ("thickness", "height", "external") if k in el}
     if kind in ("door", "window"):
         spec = {"type": kind, "host": el["wall"], "name": eid}

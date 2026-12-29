@@ -1,4 +1,5 @@
-import type { Element } from './api'
+import { useEffect, useState } from 'react'
+import { get, type Element } from './api'
 
 // shown in millimetres, the unit used on construction drawings
 const LENGTHS = ['thickness', 'height', 'width', 'offset', 'sill', 'depth']
@@ -17,12 +18,20 @@ const DEFAULTS: Record<string, Record<string, number>> = {
   window: { width: 1.5, height: 1.5, sill: 0.9 },
 }
 
+type WallType = { id: string; name: string; thickness: number }
+
 type Props = { id: string; element: Element; onChange: (operation: Record<string, unknown>) => void }
 
 export default function Properties({ id, element, onChange }: Props) {
-  const editable = EDITABLE[element.type] ?? []
+  const [wallTypes, setWallTypes] = useState<WallType[]>([])
+  useEffect(() => {
+    // without the list the selector still shows the assigned id
+    get<WallType[]>('/wall-types').then(setWallTypes, console.error)
+  }, [])
+  // the layers fix a typed wall's thickness
+  const editable = (EDITABLE[element.type] ?? []).filter((k) => !(element.wall_type && k === 'thickness'))
   const values: Record<string, unknown> = { ...DEFAULTS[element.type], ...element }
-  const names = [...new Set([...Object.keys(values), ...editable, 'name'])].filter((k) => k !== 'type')
+  const names = [...new Set([...Object.keys(values), ...editable, 'name'])].filter((k) => k !== 'type' && k !== 'wall_type')
 
   const commit = (key: string, text: string, shown: string) => {
     if (text === shown) return // untouched: saving it would store the rounded value
@@ -40,6 +49,30 @@ export default function Properties({ id, element, onChange }: Props) {
       <dd>{element.type}</dd>
       <dt>id</dt>
       <dd>{id}</dd>
+      {element.type === 'wall' && (
+        <div>
+          <dt>layers</dt>
+          <dd>
+            <select
+              aria-label="Wall type"
+              title="Illustrative wall types, not checked against KZ norms"
+              value={element.wall_type ?? ''}
+              onChange={(e) => onChange({ op: 'wall.type', id, wall_type: e.target.value || null })}
+            >
+              <option value="">none</option>
+              {element.wall_type && !wallTypes.some((t) => t.id === element.wall_type) && (
+                <option value={element.wall_type}>{element.wall_type}</option>
+              )}
+              {wallTypes.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} ({Math.round(t.thickness * 1000)} mm)
+                </option>
+              ))}
+            </select>
+            <small>illustrative, not checked against KZ norms</small>
+          </dd>
+        </div>
+      )}
       {names.map((key) => {
         const value = values[key]
         const shown = typeof value === 'number' && LENGTHS.includes(key) ? String(Math.round(value * 1000)) : typeof value === 'object' ? JSON.stringify(value) : String(value ?? '')

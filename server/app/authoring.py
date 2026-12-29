@@ -38,6 +38,10 @@ DEFAULT_MATERIAL = {
 COLOURS = {
     CONCRETE: (0.72, 0.71, 0.68, 0.0),
     "Gypsum board partition": (0.93, 0.92, 0.89, 0.0),
+    # layered walls, keyed by wall type id
+    "brick_insulated": (0.72, 0.42, 0.32, 0.0),
+    "gas_block": (0.82, 0.82, 0.8, 0.0),
+    "partition": (0.93, 0.92, 0.89, 0.0),
     "IfcWindow": (0.55, 0.75, 0.9, 0.55),
     "IfcDoor": (0.62, 0.45, 0.3, 0.0),
     "IfcFurniture": (0.78, 0.62, 0.42, 0.0),
@@ -205,6 +209,7 @@ class Building:
             )
         self.materials: dict[str, ifcopenshell.entity_instance] = {}
         self.styles: dict[str, ifcopenshell.entity_instance] = {}
+        self.layer_sets: dict[str, ifcopenshell.entity_instance] = {}
         self.storeys: list[Storey] = []
         elevation = 0.0
         for i, h in enumerate(storey_heights):
@@ -369,13 +374,45 @@ class Building:
             depth=depth,
         )
 
-    def material(self, product: ifcopenshell.entity_instance, name: str) -> None:
+    def _material(self, name: str) -> ifcopenshell.entity_instance:
         if name not in self.materials:
             self.materials[name] = ifcopenshell.api.material.add_material(
                 self.model, name=name
             )
+        return self.materials[name]
+
+    def layers(
+        self,
+        product: ifcopenshell.entity_instance,
+        name: str,
+        layers: list[tuple[str, float]],
+        offset: float,
+    ) -> None:
+        """A layer set across the wall, starting `offset` from its reference line."""
+        if name not in self.layer_sets:
+            self.layer_sets[name] = self.model.create_entity(
+                "IfcMaterialLayerSet",
+                LayerSetName=name,
+                MaterialLayers=[
+                    self.model.create_entity(
+                        "IfcMaterialLayer",
+                        Material=self._material(material),
+                        LayerThickness=thickness,
+                    )
+                    for material, thickness in layers
+                ],
+            )
+        rel = ifcopenshell.api.material.assign_material(
+            self.model,
+            products=[product],
+            type="IfcMaterialLayerSetUsage",
+            material=self.layer_sets[name],
+        )
+        rel.RelatingMaterial.OffsetFromReferenceLine = offset
+
+    def material(self, product: ifcopenshell.entity_instance, name: str) -> None:
         ifcopenshell.api.material.assign_material(
-            self.model, products=[product], material=self.materials[name]
+            self.model, products=[product], material=self._material(name)
         )
         self.paint(product, name)
 
@@ -446,17 +483,21 @@ def _wall(
     )
     matrix = _matrix(x1, y1, 0.0, math.atan2(y2 - y1, x2 - x1))
     b.place(st, wall, matrix, rep)
-    b.material(
-        wall,
-        str(
-            spec.get("material")
-            or (
-                CONCRETE
-                if external or spec.get("load_bearing")
-                else "Gypsum board partition"
-            )
-        ),
-    )
+    if spec.get("layers"):
+        b.layers(wall, spec["layer_set"], spec["layers"], -thickness / 2)
+        b.paint(wall, spec["wall_type"])
+    else:
+        b.material(
+            wall,
+            str(
+                spec.get("material")
+                or (
+                    CONCRETE
+                    if external or spec.get("load_bearing")
+                    else "Gypsum board partition"
+                )
+            ),
+        )
     b.pset(
         wall,
         "Pset_WallCommon",

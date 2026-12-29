@@ -13,6 +13,9 @@ from typing import Annotated, Any, Literal
 import shapely
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
+from app.wall_types import WallTypeId
+from app.wall_types import thickness as type_thickness
+
 TOL = 0.001
 MAX_OPERATIONS = 500
 MAX_ELEMENTS = 5000
@@ -51,6 +54,15 @@ class WallCreate(Op):
     thickness: float = Field(0.2, ge=0.05, le=1.5)
     height: float | None = Field(None, ge=0.3, le=12)
     external: bool = False
+    wall_type: WallTypeId | None = None  # layers; the thickness then follows from them
+
+
+class WallType(Op):
+    """Give a wall a layered type, or null to take it away and keep the thickness."""
+
+    op: Literal["wall.type"]
+    id: Id
+    wall_type: WallTypeId | None
 
 
 class WallMove(Op):
@@ -227,6 +239,7 @@ Operation = Annotated[
     LevelCreate
     | WallCreate
     | WallMove
+    | WallType
     | SlabCreate
     | DoorCreate
     | WindowCreate
@@ -337,6 +350,8 @@ def apply(doc: dict[str, Any], operations: list[dict[str, Any]]) -> dict[str, An
     for op in parsed:
         if isinstance(op, WallMove):
             _move_wall(elements, op.id, op.dx, op.dy)
+        elif isinstance(op, WallType):
+            _set_wall_type(elements, op)
         elif isinstance(op, Shift):
             _shift(elements, op)
         elif isinstance(op, Rotate):
@@ -371,9 +386,21 @@ def apply(doc: dict[str, Any], operations: list[dict[str, Any]]) -> dict[str, An
             if op.id in elements:
                 raise OperationError(f"{op.op}: id '{op.id}' is already used")
             data = op.model_dump(mode="json", exclude={"op", "id"}, exclude_none=True)
+            if "wall_type" in data and "thickness" not in op.model_fields_set:
+                data["thickness"] = type_thickness(data["wall_type"])
             elements[op.id] = {"type": op.op.split(".")[0], **data}
     _check(elements)
     return {"elements": elements}
+
+
+def _set_wall_type(elements: dict[str, Any], op: WallType) -> None:
+    el = elements.get(op.id)
+    if el is None or el["type"] != "wall":
+        raise OperationError(f"wall.type: no wall '{op.id}'")
+    if op.wall_type is None:
+        el.pop("wall_type", None)
+    else:
+        el |= {"wall_type": op.wall_type, "thickness": type_thickness(op.wall_type)}
 
 
 def _check_dimensions(eid: str, el: dict[str, Any]) -> None:
@@ -622,6 +649,13 @@ def _check(elements: dict[str, Any]) -> None:
             raise OperationError(f"'{eid}': axis shorter than 0.5 m")
         if el["type"] in ("wall", "beam") and math.dist(el["start"], el["end"]) < 0.1:
             raise OperationError(f"'{eid}': {el['type']} shorter than 0.1 m")
+        if "wall_type" in el:
+            fixed = type_thickness(el["wall_type"])
+            if abs(el["thickness"] - fixed) > 1e-6:
+                raise OperationError(
+                    f"'{eid}': thickness is {fixed:g} m, set by wall type "
+                    f"'{el['wall_type']}'; change or clear the type instead"
+                )
         if el["type"] == "stair":
             height = elements[el["level"]]["height"]
             try:

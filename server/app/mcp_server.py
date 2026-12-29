@@ -15,7 +15,12 @@ GUIDE = """Axiom Agents models buildings. You propose changes; only the human ap
 2. propose_change(project_id, base=head, operations=[...]). Lengths are metres, x/y in plan.
 Operations (field `op`; you choose each new `id`, and may use it later in the same call):
  level.create {id, height=3}  (levels stack upward in creation order)
- wall.create {id, level, start:[x,y], end:[x,y], thickness=0.2, height?, external=false}
+ wall.create {id, level, start:[x,y], end:[x,y], thickness=0.2, height?, external=false, wall_type?}
+ wall.type {id, wall_type}  (layered wall: brick_insulated 500 mm (render 20, mineral wool 100,
+   brick 380), gas_block 330 mm (render 20, block 300, plaster 10), partition 100 mm (board 12.5,
+   mineral wool 75, board 12.5); null removes it. Thickness follows the layers, so omit thickness.
+   Layers run from the right side of start->end to the left: draw outer walls anticlockwise.
+   These types are illustrative, not checked against KZ norms; claim no thermal performance)
  wall.move {id, dx, dy}  (joined walls, rooms and slabs follow)
  door.create {id, wall, offset, width=0.9, height=2.1}  (offset from the wall start)
  window.create {id, wall, offset, width=1.5, height=1.5, sill=0.9}
