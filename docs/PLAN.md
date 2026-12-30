@@ -9,7 +9,7 @@ Order matters; no dates until a stage shows real speed. Direction: [VISION.md](V
 - Published: the app (`axiom-agents`, forked from Orca, rebranded, upstream services and default full access being turned off) and the engine (this repo, `axiom-engine`).
 - Engine: 210 tests and 25 norm pack tests pass. The norm pack is unverified, and the real Axiom BIM checker was not run after the last fixes.
 - App: builds. Not launched since the rebrand, icons are placeholders, no installers.
-- In progress: removing the Claude Agent SDK from the app.
+- The Claude Agent SDK is removed from the app; Claude runs as a terminal agent. Left: a few tests still expect "Orca" wording, bots default to Claude which cannot chat, and the Star button and skill install command point at Orca.
 - The engine is not yet wired into the app; that is the next stage.
 
 ## Next, in order
