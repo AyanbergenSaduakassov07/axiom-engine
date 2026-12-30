@@ -31,6 +31,9 @@ def test_agent_proposes_and_only_the_token_holder_approves(tmp_path):
         "propose_change",
         "proposal_status",
         "check_proposal",
+        "draft_start",
+        "draft_stage",
+        "draft_submit",
     }
 
     http = TestClient(create_app(store, "secret"))

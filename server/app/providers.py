@@ -17,6 +17,9 @@ TOOLS = (
     "list_projects",
     "model_query",
     "propose_change",
+    "draft_start",
+    "draft_stage",
+    "draft_submit",
     "proposal_status",
     "check_proposal",
 )
