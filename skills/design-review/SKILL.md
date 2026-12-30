@@ -11,15 +11,25 @@ description: Procedure for structured multi-discipline design review of a brief,
 - **Independence Rule (Hard Requirement):** When acting as the final reviewer for a package or merged draft, **never review your own work**. If this agent instance authored, drafted, coordinated as `lead`, or merged any operation under review, stop immediately and escalate for a different agent instance.
 - **Human decision only:** Reviewers produce findings and recommendations; they do not edit geometry, approve proposals, apply changes, or certify compliance or engineering sign-off.
 - **No arbitrary code or fabricated norms:** Do not execute arbitrary code (`ifc_execute`, `send_code`, LISP), quote norm values or clause numbers from memory, or turn unrun/unsupported checks into `pass`.
-- Check statuses must be strictly one of: `pass`, `fail`, `needs input`, `UNKNOWN`.
+- Check statuses must be one of `pass`, `fail`, `needs input`, `UNKNOWN`, except that a `warning` or `error` the engine returned is kept as is.
 - Never copy or ship Autodesk content, GPL/AGPL tools, secrets, personal data, or emails in review records.
+
+## Tools that exist
+Defined in `server/app/mcp_server.py`. None approves or applies.
+- `list_projects()`; `model_query(project_id)` returns `head` and the elements.
+- `propose_change(project_id, base, operations, note)` returns `proposal_id`, `state`, `diff`.
+- `draft_start(project_id, base)`, `draft_stage(draft_id, operations)`, `draft_submit(draft_id, note)`: a draft is private to the agent run that started it and is lost when its MCP server stops. `draft_submit` returns `proposal_id`, `state`, `diff`, `base`, `digest`.
+- `proposal_status(proposal_id)` returns `state`, `diff`, `author`, `base`, `digest`. `author` is `agent` for every MCP proposal, so it does not identify which agent.
+- `check_proposal(proposal_id, building_use)`: unverified Kazakh norm checks. It needs a submitted proposal, not a draft. It can return `unavailable` (report `UNKNOWN`) and gives rule IDs, not clause numbers. Rule IDs come only for `fail`, `warning` and `error`, at most 40 (`total_findings` is the real total); other results are counts only. Report `insufficient_data` as `needs input`, and `not_evaluated` as `UNKNOWN`.
+
+**Planned (not built):** storey/zone/element claims, merging drafts, clash checks, IDS checks, `norm_search`, export and schedule tools, Revit/AutoCAD connection, per-operation author lists, and any tool returning risk. Never say these ran or exist; report `UNKNOWN` or ask the human. Another agent cannot open your draft, and `model_query` shows only the applied model, so only the drafting run can inspect a pending proposal's geometry; others report `UNKNOWN`.
 
 ## Inputs
 - Review target and stage: project brief, written design basis, design options, or merged draft / proposal package.
-- Server-recorded metadata (when reviewing a draft or proposal): base revision ID, content digest, author list per operation, risk level, and approval state.
+- Server-recorded metadata, from `proposal_status` (`author`, `base`, `digest`, `state`; no risk or per-operation authors).
 - Original user brief, decision log, and assumptions register.
 - Discipline inputs and coordination notes (architectural, structural, MEP, fire/accessibility, quantities, 2D drafting as applicable).
-- Clash/interface report (when available) and raw automated check outputs (norm checks, IDS/IFC checks, drafting checks).
+- Clash report (planned, not built) or manual interface notes and raw automated check outputs (`check_proposal`; IDS/IFC and drafting checks: planned, not built).
 - Project norm pack register indicating document edition, status, and verification state.
 
 ## Procedure
@@ -30,7 +40,8 @@ description: Procedure for structured multi-discipline design review of a brief,
 5. **Check cross-discipline clashes and interfaces.** Inspect spatial and functional interfaces between disciplines (for example: architectural layout vs structural elements and openings, MEP routing/shafts vs structure and ceilings, egress routes vs partitions and doors, 2D drawings vs 3D element model). Log unresolved overlaps, missing hand-off notes, and uncoordinated assumptions.
 6. **Audit norm check citations and `UNKNOWN` labels.**
    - Verify every reported check result originates from an actual tool or engine run.
-   - Confirm each status uses exactly one of `pass`, `fail`, `needs input`, or `UNKNOWN`.
+   - Confirm each status is `pass`, `fail`, `needs input`, `UNKNOWN`, or an engine `warning`/`error`.
+   - List every norm `fail` or `error` as a `blocker` finding shown to the human; such a package is not `READY FOR HUMAN APPROVAL`. Keep the engine's `warning`, `error` and `unavailable` as returned, and report `unavailable` as `UNKNOWN`.
    - Confirm every cited check points to a valid project norm pack reference or source document, and flags results from unverified or draft sources honestly.
    - Reject any claim that marks an unrun, skipped, or unsupported check as `pass`, or asserts compliance, structural calculation guarantees, or AutoCAD/Revit open-ability without testing.
 7. **Check safety and content boundaries.** Confirm no proprietary Autodesk content, GPL/AGPL code, arbitrary code execution requests, secrets, personal data, or copied standard text appear in the package.

@@ -1,7 +1,7 @@
 """Kazakh norm checks on a proposed model, run by Axiom BIM so the rules live in one place.
 
 Axiom BIM is a sibling checkout (AXIOM_BIM_DIR). Its rules are drafts that no engineer has verified.
-If it is missing or fails, the result is "unavailable", never a pass.
+If it is missing, fails or evaluates no rule, the result is "unavailable", never a pass.
 """
 
 import json
@@ -18,6 +18,7 @@ BUILDING_USES = (
 )  # fmt: skip
 DISCLAIMER = "Draft rules, not verified by an engineer. Not a compliance check."
 MAX_FINDINGS = 40
+EVALUATED = ("pass", "fail", "warning")  # "error" alone proves nothing was checked
 
 SCRIPT = """
 import collections, json, sys
@@ -41,7 +42,12 @@ def bim_dir() -> Path:
 
 
 def unavailable(reason: str) -> dict[str, Any]:
-    return {"status": "unavailable", "reason": reason, "note": DISCLAIMER}
+    return {
+        "status": "unavailable",
+        "verdict": "UNKNOWN",
+        "reason": reason,
+        "note": DISCLAIMER,
+    }
 
 
 def check(
@@ -92,8 +98,11 @@ def check(
             return unavailable(
                 f"the norm checker did not finish ({type(exc).__name__})"
             )
+    evaluated = any(result["counts"].get(status) for status in EVALUATED)
+    nothing = {} if evaluated else unavailable("no norm rule was evaluated")
     return {
         "status": "done",
+        **nothing,
         "building_use": building_use,
         "note": DISCLAIMER,
         "total_findings": len(result["findings"]),
@@ -116,8 +125,11 @@ def new_findings(
     after = check(proposed, building_use, limit=None)
     before = check(head, building_use, limit=None) if head else None
     for result in (after, before):
-        if result and result["status"] != "done":
-            return {**unavailable(result["reason"]), "verdict": "UNKNOWN"}
+        # a model in which no rule was evaluated is a usable baseline: it has no findings
+        if result and "findings" not in result:
+            return unavailable(result["reason"])
+    if after["status"] != "done":
+        return {**unavailable(after["reason"]), "counts": after["counts"]}
     old = Counter(_key(f) for f in (before or {}).get("findings", []))
     new = []
     for finding in after["findings"]:

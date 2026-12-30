@@ -124,3 +124,24 @@ def test_submit_refuses_a_draft_when_live_revision_has_advanced(tmp_path):
             assert [p["id"] for p in project["proposals"]] == [other["id"]]
 
     asyncio.run(agent())
+
+
+def test_proposal_status_shows_server_set_author_base_and_digest(tmp_path):
+    store = Store(tmp_path)
+    project_id = store.create_project("House")
+
+    async def agent():
+        async with Client(create_server(store)) as client:
+            args = {"project_id": project_id, "base": 0, "operations": [LEVEL]}
+            with pytest.raises(ToolError):
+                await client.call_tool("propose_change", args | {"author": "human"})
+            made = await client.call_tool("propose_change", args)
+            return await client.call_tool(
+                "proposal_status", {"proposal_id": made.data["proposal_id"]}
+            )
+
+    status = asyncio.run(agent()).data
+    proposal = store.project(project_id)["proposals"][0]
+    assert status["author"] == "agent"
+    assert status["base"] == 0
+    assert status["digest"] == proposal["digest"]

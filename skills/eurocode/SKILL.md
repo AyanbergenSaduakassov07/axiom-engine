@@ -14,6 +14,16 @@ description: Procedure for working with Eurocode packs and national annexes in a
 - Does **not** authorize claiming compliance, engineering sign-off, or structural calculation guarantees.
 - Does **not** copy or ship Autodesk content or use GPL/AGPL tools.
 
+## Tools that exist
+Defined in `server/app/mcp_server.py`. None approves or applies.
+- `list_projects()`; `model_query(project_id)` returns `head` and the elements.
+- `propose_change(project_id, base, operations, note)` returns `proposal_id`, `state`, `diff`.
+- `draft_start(project_id, base)`, `draft_stage(draft_id, operations)`, `draft_submit(draft_id, note)`: a draft is private to the agent run that started it and is lost when its MCP server stops. `draft_submit` returns `proposal_id`, `state`, `diff`, `base`, `digest`.
+- `proposal_status(proposal_id)` returns `state`, `diff`, `author`, `base`, `digest`. `author` is `agent` for every MCP proposal, so it does not identify which agent.
+- `check_proposal(proposal_id, building_use)`: unverified Kazakh norm checks. It needs a submitted proposal, not a draft. It can return `unavailable` (report `UNKNOWN`) and gives rule IDs, not clause numbers. Rule IDs come only for `fail`, `warning` and `error`, at most 40 (`total_findings` is the real total); other results are counts only. Report `insufficient_data` as `needs input`, and `not_evaluated` as `UNKNOWN`.
+
+**Planned (not built):** storey/zone/element claims, merging drafts, clash checks, IDS checks, `norm_search`, export and schedule tools, Revit/AutoCAD connection, per-operation author lists, and any tool returning risk. Never say these ran or exist; report `UNKNOWN` or ask the human. Another agent cannot open your draft, and `model_query` shows only the applied model, so only the drafting run can inspect a pending proposal's geometry; others report `UNKNOWN`.
+
 ## Inputs
 - Written design basis specifying the project country/jurisdiction and whether a national annex applies.
 - Project norm pack register listing document designations, editions, amendments, national annex reference, legal status, licensing status, and human verifier status.
@@ -25,7 +35,7 @@ description: Procedure for working with Eurocode packs and national annexes in a
 2. **Verify edition and legal status in the project register.** Inspect the project register for the stated edition, amendment status, legal adoption status, and human verification status. Label any document that is `draft`, unverified, or awaiting catalogue confirmation as **unverified**.
 3. **Use only licensed and approved project sources.** Confirm that the project holds permission to store, display, and send any referenced text to an AI provider. Do not quote, reconstruct, or supply Eurocode text, part numbers, factors, or values from model memory.
 4. **Separate modelling from structural calculation.** Keep all structural analysis, load combinations, member sizing, reinforcement design, and resistance/stability calculations explicitly out of scope for agents and assigned to a licensed structural engineer.
-5. **Run available checks within revision binding.** Execute only supported project checks on proposals bound to a base revision and digest. Report every outcome with the exact statuses: `pass`, `fail`, `needs input`, or `UNKNOWN`.
+5. **Run available checks within revision binding.** Eurocode checks are planned, not built; `check_proposal` runs draft Kazakh rules only. Execute only supported project checks on proposals bound to a base revision and digest. Report every outcome with the exact statuses: `pass`, `fail`, `needs input`, or `UNKNOWN`.
 6. **Report `UNKNOWN` when rules or annexes are absent.** If an applicable rule, national annex, edition confirmation, or licensed source is missing or unsupported by the check engine, mark the item `UNKNOWN`—never substitute a value from memory or treat the item as `pass`.
 7. **Flag missing data and cross-jurisdiction conflicts.** Where a project mixes international packs with national editions or national annexes, record any conflict or ambiguity as an open question for the human and licensed engineer to resolve.
 

@@ -24,14 +24,21 @@ function Findings({ found }: { found?: Finding[] }) {
   )
 }
 
+const unevaluated = (counts: Record<string, number>) =>
+  `${counts.insufficient_data ?? 0} need data, ${counts.not_evaluated ?? 0} not evaluated, ${counts.error ?? 0} errored`
+
 /** What the server's own check said. It informs the decision; it never makes it. */
 function Automatic({ checks }: { checks: AutoCheck }) {
+  const { counts } = checks
+  // Results stored before the server rule can say "done" although no rule was evaluated.
+  const evaluated = !counts || ['pass', 'fail', 'warning'].some((s) => counts[s])
   return (
     <div className="checks">
       <p>
-        {checks.status === 'done'
+        {checks.status === 'done' && evaluated
           ? `Automatic draft norm check: ${checks.new_total} new problems.`
-          : `Norms UNKNOWN: ${checks.reason}`}
+          : `Norms UNKNOWN: ${checks.reason ?? 'no norm rule was evaluated'}.`}
+        {counts && ` ${unevaluated(counts)}.`}
       </p>
       <Findings found={checks.new} />
       <p className="muted">{checks.note}</p>
@@ -69,8 +76,8 @@ function Checks({ proposalId }: { proposalId: string }) {
         <>
           <p>
             {result.status === 'done'
-              ? `${result.rules} rules: ${result.total_findings} problems, ${result.counts?.pass ?? 0} passed, ${result.counts?.insufficient_data ?? 0} need data, ${result.counts?.not_evaluated ?? 0} not evaluated.`
-              : `Not checked: ${result.reason}`}
+              ? `${result.rules} rules: ${result.total_findings} problems, ${result.counts?.pass ?? 0} passed, ${unevaluated(result.counts ?? {})}.`
+              : `Norms UNKNOWN: ${result.reason}${result.counts ? ` (${result.rules} rules: ${unevaluated(result.counts)})` : ''}`}
           </p>
           <Findings found={result.findings} />
           <p className="muted">{result.note}</p>
