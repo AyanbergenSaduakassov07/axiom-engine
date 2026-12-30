@@ -1,14 +1,14 @@
 # Orchestration
 
-> **2026-12-30 (decision 30):** Orca is the orchestration engine; Cezar and AgentMash are set aside. "Implemented today" and "Missing" still describe the code. In the target design below, the composer, claims and trust rules still apply to our server; the runners, scheduler and anything from Cezar or AgentMash do not.
+> **2026-12-30 (decisions 30, 34):** We fork Orca's source and build on it; Cezar and AgentMash are set aside and we write no orchestrator of our own. "Implemented today" and "Missing" still describe the pre-stage-3 code. In the target design below, orchestration (runners, scheduler, tasks, sandboxes, composer and claims) belongs to the Orca fork; the model store, checks, digest/approval gate and trust rules still apply to our server.
 
 ## Original design (2026-12-29)
 
-Owner instruction: merge both, fix both sets of weaknesses, target 2D and 3D modelling work.
-"Merged" means one coordinator of ours with both sets of abilities. It is not a fork of both codebases:
-AgentMash publishes only a client for its hosted room, and Cezar's server is a large TypeScript program
-built around git and GitHub. From AgentMash we take the ideas of presence, claims and collision warnings.
-No Cezar or AgentMash code is in the repo yet: the runners are our own (`server/app/`).
+Historical note (superseded by decisions 30 and 34): on 2026-12-29 the plan was to merge Cezar and
+AgentMash ideas into one coordinator of ours. Neither was forked: AgentMash publishes only a client
+for its hosted room, and Cezar's server is a large TypeScript program built around git and GitHub.
+No Cezar or AgentMash code is in the repo. The current pre-stage-3 runners are our own (`server/app/`)
+and are replaced by the Orca fork at stage 3; we write no orchestrator of our own.
 
 The first three sections describe the code as of commit dfd1537 (46 server tests pass). Everything from
 "The one rule" down is the target design.
@@ -93,11 +93,11 @@ Limit: in attach mode the user's agent has its own shell. See "Trust" below.
 ## Parts
 | Part | Job | Taken from | Stage |
 |---|---|---|---|
-| Runners | Start, stream, cancel Claude Code, Codex, ACP agents | Own now; Cezar `core/` for more agents | 3 |
-| Event log | One hash-chained feed: who, what, tokens or `unknown` | Cezar events, AgentMash room | 1 |
-| Claims | Who may change which elements | AgentMash idea, rebuilt | 5 |
-| Scheduler | Task graph, waits, restarts | Cezar workflow ideas on DBOS | 5 |
-| Composer | Joins several agents' operations into one proposal | ours | 5 |
+| Runners | Start, stream, cancel agents in sandboxes | Orca fork (replaces pre-stage-3 `server/app/`) | 1, 3 |
+| Event log | One hash-chained feed: who, what, tokens or `unknown` | Ours in server (model/proposal audit); Orca fork for agent runs | 1, 3 |
+| Claims | Who may change which elements | Orca fork (server refuses conflicting/stale writes) | 3 |
+| Scheduler | Task graph, waits, restarts | Orca fork (no own orchestrator, no DBOS) | 1, 3 |
+| Composer | Joins several agents' operations into one proposal | Orca fork for coordination; server validates/merges into one proposal digest | 2, 3 |
 | Checker | Schema, references, clashes, unintended changes, IDS rules | IfcOpenShell, ifctester | 1-2 |
 | Gate | One human approval of one exact digest | ours | 1 |
 
@@ -133,7 +133,7 @@ IDs refer to `reference/CEZAR_AGENTMASH_ARCHITECTURE_AUDIT.md`. A row is fixed o
 |---|---|---|---|---|
 | CZ-01, 02 | Skips permissions; shell allowed by default | No Antigravity runner; no built-in tools | agent cannot run a shell command | Built; only the command line is tested |
 | CZ-03 | Secrets could reach the agent | Keep the curated child environment | planted secret never appears | Built; planted-secret test missing |
-| CZ-04 | Background network calls | Vendor `core/` only | capture outbound traffic | No Cezar code vendored |
+| CZ-04 | Background network calls | Set aside with Cezar (decision 30) | n/a | No Cezar code vendored |
 | CZ-05, 10 | Uneven agent events and protocols | `unknown` status, recorded fixtures, version probe | contract tests | Partial: no version probe |
 | CZ-07, 09 | Fan-out cost; quotas not comparable | Caps and budgets; never guess a quota | budget stop | Cap built, tested |
 | CZ-08, 11 | Huge server, heavy run records | Do not take the server | n/a | Holds |
@@ -204,10 +204,9 @@ One shared server; each person runs their own agent on their own machine and pla
 ## Which tools supply what
 | Need | Take from | Form |
 |---|---|---|
-| Run Claude Code, Codex, API agents | built (`server/app/runner.py`, `providers.py`, `api_agent.py`) | own |
-| Run other agents | Cezar `core/` runners, Agent Client Protocol | vendor or depend, stage 5 |
-| Claims, presence, warnings | AgentMash idea | rebuilt, stage 5 |
-| Durable runs and waiting for approval | DBOS | depend, stage 5 |
+| Run agents (Claude Code, Codex, others) | Orca fork (pre-stage-3 `server/app/runner.py`, `providers.py`, `api_agent.py` removed at stage 3) | fork, stage 1, 3 |
+| Claims, presence, warnings | Orca fork | fork, stage 3 |
+| Durable runs and waiting for approval | Orca fork (no DBOS) | fork, stage 1, 3 |
 | Task graph view | React Flow | depend, stage 5 |
 | Sessions shared across a team | HumanLayer ideas | ideas only |
 | Board | Vibe Kanban ideas | ideas only |
