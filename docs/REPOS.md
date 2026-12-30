@@ -10,12 +10,12 @@ Researched 2026-12-29: metadata from the GitHub API, READMEs and a few files. **
 | Viewer | [ThatOpen components](https://github.com/ThatOpen/engine_components) (web-ifc MPL-2.0) | MIT | depend | 1 |
 | Model authoring starter | Axiom BIM `authoring.py`, `mcp_server.py` | ours, Apache-2.0 | copy | 1 |
 | UI kit and chat | [shadcn/ui](https://github.com/shadcn-ui/ui), [assistant-ui](https://github.com/assistant-ui/assistant-ui) | MIT | depend | 1, 3 |
-| Agent runners | [Cezar](https://github.com/open-mercato/cezar) `packages/cezar/src/core`, contract types, fixtures | MIT | vendor a part into `runner/` | 3 |
+| Agent runners | [Cezar](https://github.com/open-mercato/cezar) `packages/cezar/src/core`, contract types, fixtures | MIT | set aside (decision 30); replaced by Orca fork | — |
 | Other agents | [Agent Client Protocol](https://github.com/agentclientprotocol/agent-client-protocol) | Apache-2.0 | protocol | 5 |
 | Cloud Revit | [tools-bundle](https://github.com/autodesk-platform-services/aps-sample-revit-mcp-tools-bundle), [automation CLI](https://github.com/autodesk-platform-services/aps-revit-automation-cli), [Nice3point API refs](https://github.com/Nice3point/revit-api) | MIT | copy skeleton | 4 |
 | Workflows, approvals | [DBOS](https://github.com/dbos-inc/dbos-transact-py) | MIT | depend | 5 |
 | Task graph UI | [React Flow](https://github.com/xyflow/xyflow) | MIT | depend | 5 |
-| Claims and warnings | [AgentMash](https://github.com/agentmash-dev/agentmash-cli) ideas | MIT | ideas only; its room server is hosted and receives prompt excerpts | 5 |
+| Claims and warnings | [AgentMash](https://github.com/agentmash-dev/agentmash-cli) ideas | MIT | set aside (decision 30); replaced by Orca fork (its room server is hosted and receives prompt excerpts) | — |
 | Knowledge | Markdown + SQLite FTS5 ([sqlite-vec](https://github.com/asg017/sqlite-vec) later) | Apache-2.0 | depend | 6 |
 | DXF | [ezdxf](https://github.com/mozman/ezdxf), [dxf-viewer](https://github.com/vagran/dxf-viewer) | MIT, MPL-2.0 | depend | 6 |
 | PDF plan to model | [roomgraph](https://github.com/aec-platform/roomgraph) | MIT | evaluate (very small project) | 6 |

@@ -2,7 +2,7 @@
 
 | Threat | Control | Test |
 |---|---|---|
-| Orca agent with full shell access edits the store or presses Approve (planned setup) | Store and token outside the agent sandbox; proof of a person per approval | stage 1 spike |
+| Orca agent with full shell access edits the store or presses Approve (planned setup) | Store and token outside the agent sandbox; proof of a person per approval | stage 1 fork exit test |
 | Agent applies its own change | No approve tool; agent token scope | P2, P9 |
 | Agent uses its shell to get around the server | Launch mode: no built-in tools. Attach mode: server enforces; local files stay reachable by a shell agent, so true enforcement needs the team server | P6 |
 | Prompt injection from model text or PDFs | Treat as data; typed operations only; approval | eval 10 |

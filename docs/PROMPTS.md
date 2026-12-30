@@ -34,17 +34,17 @@ Done when: Playwright test approves a proposal and the revision changes; keyboar
 Implement `EVALS.md` tasks 1-10 with inspect_ai; graders read the IFC, not the agent's words.
 Done when: one command prints pass rate, unintended changes and time per task.
 
-## P6 Runner sidecar
-Vendor Cezar's Claude runner, event mapper, env and redaction code into `runner/` (keep MIT notice, record commit). JSON lines to the server. Start `claude` with only our MCP server and no built-in tools. Never touch credentials. Copy its fixtures as contract tests.
-Done when: a prompt in the web UI streams events, cancel stops the process tree, and the agent cannot run a shell command (test it).
+## P6 Runner sidecar (superseded — dropped)
+**Superseded / dropped** (decisions 30 & 34): replaced by the Orca fork (`PLAN.md` stages 1 and 3); do not vendor Cezar's runner into `runner/`. (Historically: vendor Cezar's Claude runner, event mapper, env and redaction code into `runner/`, keep MIT notice and record commit, JSON lines to the server, start `claude` with only our MCP server and no built-in tools, never touch credentials, copy fixtures as contract tests.)
+Done when: N/A (superseded by `PLAN.md` stages 1 and 3).
 
 ## P7 Cloud Revit spike
 Read the APS samples in REPOS.md and `reference/research/research-bim.md` section 6. Build an `IExternalDBApplication` that reads our operations JSON and creates level, wall, slab; compile on macOS; submit a workitem with local files uploaded to OSS (no cloud-model login). Log processing minutes. Secrets from env.
 Done when: a downloaded `.rvt` exists and the run report lists created element IDs. If blocked, write exactly where.
 
-## P8 Multi-agent
-Read ORCHESTRATION.md. Composer first (several batches, one proposal), then tasks, claims with fencing epoch, DBOS workflow (plan, work, review, wait for approval), Codex runner. Compare with single agent on the eval set.
-Done when: overlapping claims are serialised; comparison table recorded in DECISIONS.md.
+## P8 Multi-agent (superseded — dropped)
+**Superseded / dropped** (decisions 30 & 34): orchestration belongs to the Orca fork (`PLAN.md` stages 1 and 3); do not build our own orchestrator, claims layer or DBOS workflow. (Historically: read ORCHESTRATION.md; composer first, then tasks, claims with fencing epoch, DBOS workflow, Codex runner; compare with single agent on the eval set.)
+Done when: N/A (superseded by `PLAN.md` stages 1 and 3).
 
 ## P9 Review (run after each stage, different agent from the author)
 You did not write this code. Try to: apply without approval, apply stale or altered proposals, reach another project, run code through any tool, leak a token into logs, get a false `VERIFIED`. Write a failing test for each success. Also flag any new dependency missing from `THIRD_PARTY.md`.

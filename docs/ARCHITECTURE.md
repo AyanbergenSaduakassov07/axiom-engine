@@ -18,7 +18,7 @@ server/app (Python): main.py (API), store.py (revisions, proposals, events, SQLi
         runner.py (in-app `claude -p`, only Axiom's tools)
         ^
 server/app/mcp_server.py (stdio) <---- user's own agent
-Later: runner/ (Cezar runners), coordinator (ORCHESTRATION.md), revit-cloud, revit-live, autocad-live
+Later: revit-cloud, revit-live, autocad-live (orchestration moves to the Orca fork at stage 3)
 ```
 
 ## Core loop
@@ -45,12 +45,12 @@ Built: `AWAITING_APPROVAL -> APPLIED` or `REJECTED | STALE`. Remote backends add
 `project`, `revision(sha256, parent)`, `proposal(base_revision, operations, digest, state, author, run_id, read_set, write_set)`, `approval(digest, user)`, `receipt`, `event(sequence, actor, hash_prev)`, `token(scope)`. Later: `task`, `claim(scope, owner, epoch)`, `member`.
 
 ## Launch mode
-The sidecar starts the user's installed CLI with only Axiom's MCP server (`--tools ""`, `--strict-mcp-config` for Claude), normalises events, and reports `unknown` where a provider exposes nothing. Curated child environment (no inherited secrets).
+Target (stage 3): the Orca fork starts agents, runs them in sandboxes and handles their events. The Axiom server stays outside the sandbox and only exposes MCP read/propose tools (no approval or database write tools). Where a provider exposes no usage or event detail, report `unknown`. (Today, before stage 3, `runner.py` launches the CLI with `--tools ""`, `--strict-mcp-config` for Claude, and a curated child environment with no inherited secrets.)
 
-## Multi-agent (stage 2-3)
-Full design: [ORCHESTRATION.md](ORCHESTRATION.md). Several workers feed one combined proposal.
+## Multi-agent (stage 3)
+Full design: [ORCHESTRATION.md](ORCHESTRATION.md). The Orca fork handles orchestration (agent execution, tasks, sandboxes, scheduling and coordination); we write no orchestrator of our own. No Cezar, AgentMash or DBOS.
 
-Planner creates tasks with a scope (storey, discipline). A claim is taken before writing; overlapping claims queue. Workers run in parallel only on separate scopes. A different agent reviews. Durable steps and "wait for approval" use DBOS. At most two negotiation rounds, then a human decides.
+In the Axiom server, private drafts can be submitted as one combined proposal (stage 2) so the human approves one exact digest. Separate proposals remain bound to their base revision and digest; stale or altered ones are refused.
 
 ## Backends
 | Backend | Notes |

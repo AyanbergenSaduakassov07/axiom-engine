@@ -1,6 +1,6 @@
 # Axiom Agents: screen design
 
-Product and positioning: [VISION.md](VISION.md). Stages: [PLAN.md](PLAN.md). Architecture: [ARCHITECTURE.md](ARCHITECTURE.md). The layout below describes the current web app; how much of it moves into an Orca plugin is decided by the stage 1 spike.
+Product and positioning: [VISION.md](VISION.md). Stages: [PLAN.md](PLAN.md). Architecture: [ARCHITECTURE.md](ARCHITECTURE.md). The layout below describes the current web app; stage 1 forks Orca's source and stage 3 brings the CAD/BIM view inside the fork.
 
 ## Screen design (owner approved the layout 2026-12-29)
 ```text

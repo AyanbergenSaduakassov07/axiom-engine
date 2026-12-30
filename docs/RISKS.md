@@ -2,7 +2,7 @@
 
 | Risk | Response |
 |---|---|
-| Orca changes often; its plugin API is young | Spike first; set a minimum version; test each update |
+| Orca changes often; merging upstream releases into our fork is costly | Build stage 1 from a pinned release; merge upstream intentionally and test each update |
 | Autodesk ships its own agent tools | Stay across tools: approval, norms, any agent |
 | Vendor terms change or forbid subscription use in a paid app | Written answers; attach mode; API-key fallback |
 | ArchiLabs or Autodesk ships the same | Compete on own-agent choice, control, local language and norms; check monthly |
