@@ -1,6 +1,7 @@
 import pytest
 
 from app import model
+from app import store as store_module
 from app.store import Refused
 
 
@@ -83,6 +84,24 @@ def test_undo_keeps_history(store):
     assert store.project(pid)["model"] == model.empty()
     with pytest.raises(Refused):
         store.undo(pid, 1, "human")
+
+
+def test_proposal_refuses_a_base_that_changes_during_validation(store, monkeypatch):
+    pid = store.create_project("House")
+    winner = store.propose(pid, 0, [{"op": "level.create", "id": "L1"}], "agent")
+    original = store_module.schema_errors
+
+    def validate_and_advance(ifc):
+        errors = original(ifc)
+        store.approve(winner["id"], winner["digest"], "human")
+        return errors
+
+    monkeypatch.setattr(store_module, "schema_errors", validate_and_advance)
+    with pytest.raises(Refused, match="STALE"):
+        store.propose(pid, 0, [{"op": "level.create", "id": "L2"}], "agent")
+    project = store.project(pid)
+    assert project["head"] == 1
+    assert [proposal["id"] for proposal in project["proposals"]] == [winner["id"]]
 
 
 @pytest.mark.parametrize(

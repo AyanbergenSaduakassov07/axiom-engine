@@ -106,6 +106,12 @@ class Store:
                 "proposals": [self._proposal(db, r["id"]) for r in proposals],
             }
 
+    def draft_base(self, project_id: str, base: int) -> dict[str, Any]:
+        """Read a private copy of the requested revision if it is still current."""
+        with self._tx() as db:
+            self._require_head(db, project_id, base)
+            return self._doc(db, project_id, base)
+
     def proposal(self, proposal_id: str) -> dict[str, Any]:
         with self._tx() as db:
             return self._proposal(db, proposal_id)
@@ -173,11 +179,7 @@ class Store:
         run_id: str | None = None,
     ) -> dict[str, Any]:
         with self._tx() as db:
-            head = self._project(db, project_id)
-            if base != head["head"]:
-                raise Refused(
-                    f"STALE: base revision {base}, current is {head['head']}; query again"
-                )
+            head = self._require_head(db, project_id, base)
             old = self._doc(db, project_id, base)
         new = model.apply(old, operations)
         changes = model.diff(old, new)
@@ -194,6 +196,7 @@ class Store:
         proposal_id = uuid.uuid4().hex
         digest = _sha(project_id, str(base), _dump(operations), _dump(new))
         with self._tx() as db:
+            self._require_head(db, project_id, base)
             db.execute(
                 "INSERT INTO proposal VALUES(?,?,?,?,?,?,?,'AWAITING_APPROVAL',?,?,?,?,?,NULL,NULL)",
                 (proposal_id, project_id, base, _dump(operations), _dump(new), _dump(changes), digest,
@@ -387,6 +390,16 @@ class Store:
         if row is None:
             raise Refused("no such project")
         return row
+
+    def _require_head(
+        self, db: sqlite3.Connection, project_id: str, base: int
+    ) -> sqlite3.Row:
+        project = self._project(db, project_id)
+        if base != project["head"]:
+            raise Refused(
+                f"STALE: base revision {base}, current is {project['head']}; query again"
+            )
+        return project
 
     def _doc(
         self, db: sqlite3.Connection, project_id: str, number: int
