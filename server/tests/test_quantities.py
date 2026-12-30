@@ -60,6 +60,7 @@ def test_hand_computed_quantities():
 
 def test_beams_stairs_and_slab_openings_are_counted():
     extra = [
+        {"op": "level.create", "id": "L2"},
         {"op": "beam.create", "id": "bm", "level": "L1", "start": [0, 0], "end": [4, 0]},
         {"op": "stair.create", "id": "st", "level": "L1", "start": [0, 1], "end": [4.5, 1]},
         {"op": "opening.create", "id": "o", "slab": "s",
