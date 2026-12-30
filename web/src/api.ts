@@ -32,7 +32,7 @@ export type Proposal = {
   checks: AutoCheck | null
 }
 export type Finding = { rule: string; status: string; element: string | null; message: string }
-export type AutoCheck = { status: string; reason?: string; note: string; new_total?: number; new?: Finding[] }
+export type AutoCheck = { status: string; reason?: string; note: string; new_total?: number; new?: Finding[]; counts?: Record<string, number> }
 export type Project = {
   id: string
   name: string

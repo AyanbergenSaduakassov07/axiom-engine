@@ -389,7 +389,8 @@ def apply(doc: dict[str, Any], operations: list[dict[str, Any]]) -> dict[str, An
             if "wall_type" in data and "thickness" not in op.model_fields_set:
                 data["thickness"] = type_thickness(data["wall_type"])
             elements[op.id] = {"type": op.op.split(".")[0], **data}
-    _check(elements)
+    deleted = {op.get("id") for op in operations if op.get("op") == "element.delete"}
+    _check(elements, saved_stuck=_top_level_stairs(doc["elements"]) - deleted)
     return {"elements": elements}
 
 
@@ -628,14 +629,27 @@ def _check_slab_openings(elements: dict[str, Any]) -> None:
         cut[el["slab"]].append((outline, eid))
 
 
-def _check(elements: dict[str, Any]) -> None:
+def _top_level(elements: dict[str, Any]) -> str | None:
+    # Levels stack in creation order, as in the IFC export.
+    return next(
+        (eid for eid in reversed(elements) if elements[eid]["type"] == "level"), None
+    )
+
+
+def _top_level_stairs(elements: dict[str, Any]) -> set[str]:
+    top = _top_level(elements)
+    return {
+        eid
+        for eid, el in elements.items()
+        if el["type"] == "stair" and el["level"] == top
+    }
+
+
+def _check(elements: dict[str, Any], saved_stuck: set[str]) -> None:
     """Whole-model rules, so a later move or delete cannot leave a broken reference behind."""
     if len(elements) > MAX_ELEMENTS:
         raise OperationError(f"more than {MAX_ELEMENTS} elements")
-    # Levels stack in creation order, as in the IFC export.
-    top_level = next(
-        (eid for eid in reversed(elements) if elements[eid]["type"] == "level"), None
-    )
+    top_level = _top_level(elements)
     for eid, el in elements.items():
         points = [el[k] for k in ("start", "end", "at") if k in el]
         if any(abs(v) > MAX_COORD for p in (*points, *el.get("points", ())) for v in p):
@@ -662,7 +676,8 @@ def _check(elements: dict[str, Any]) -> None:
                 )
         if el["type"] == "stair":
             level = el["level"]
-            if level == top_level:
+            # Stairs saved before this rule must not block unrelated edits.
+            if level == top_level and eid not in saved_stuck:
                 raise OperationError(
                     f"'{eid}': stair on level '{level}' needs an existing level above"
                 )

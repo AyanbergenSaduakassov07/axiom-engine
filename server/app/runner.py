@@ -603,10 +603,7 @@ class AgentRun:
             return checks.new_findings(proposed, head, use)
         except (ValueError, OSError, KeyError, TypeError, sqlite3.Error):
             log.exception("the norm check could not run")
-            return {
-                **checks.unavailable("the norm check could not run"),
-                "verdict": "UNKNOWN",
-            }
+            return checks.unavailable("the norm check could not run")
 
     def _autocheck(
         self,

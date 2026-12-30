@@ -8,6 +8,8 @@ from typing import Literal
 
 logger = logging.getLogger(__name__)
 
+_PLACEHOLDERS = {"tbd", "unknown", "none", "n/a", "?", "-"}
+
 
 @dataclass(frozen=True)
 class NormEntry:
@@ -55,6 +57,8 @@ def _parse_entry(entry: object) -> NormEntry:
     for value in (edition, verifier):
         if not _text(value) and (value is not None or status == "verified"):
             raise ValueError("invalid edition or verifier")
+        if status == "verified" and value.strip().casefold() in _PLACEHOLDERS:
+            raise ValueError("placeholder edition or verifier")
     if amendments is None:
         if status == "verified":
             raise ValueError("missing amendments")

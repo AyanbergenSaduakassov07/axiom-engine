@@ -57,6 +57,8 @@ def test_missing_register_is_unknown(tmp_path: Path) -> None:
         ("amendments", None),
         ("amendments", "none"),
         ("verifier", " "),
+        ("verifier", "TBD"),
+        ("edition", "unknown"),
         ("status", "pending"),
         ("designation", ""),
         ("jurisdiction", None),

@@ -13,7 +13,7 @@ Early prototype on one computer. Not a design tool to rely on yet ([docs/AUDIT.m
 - Draft Kazakh norm checks through the separate Axiom BIM checkout (`AXIOM_BIM_DIR`). Never a compliance result.
 
 ## Where it is going
-We are specializing [Orca](https://github.com/stablyai/orca) as **Axiom Agents**: one repo containing the forked app (agents, tasks, sandboxes, CAD/BIM pane, proposals, norms panel) plus our code in `axiom/engine` (outside the agents' sandbox: model, checks, approval, history), `axiom/knowledge` (role skills and norm packs), and `axiom/connectors` (Windows Revit and AutoCAD add-ins using typed commands with no arbitrary code or LISP execution). See [docs/PRODUCT_DESIGN.md](docs/PRODUCT_DESIGN.md) and [docs/PLAN.md](docs/PLAN.md).
+Planned, not in this repo yet: we are specializing [Orca](https://github.com/stablyai/orca) as **Axiom Agents**, one repo containing the forked app (agents, tasks, sandboxes, CAD/BIM pane, proposals, norms panel) plus our code in `axiom/engine` (outside the agents' sandbox: model, checks, approval, history), `axiom/knowledge` (role skills and norm packs), and `axiom/connectors` (Windows Revit and AutoCAD add-ins using typed commands with no arbitrary code or LISP execution). See [docs/PRODUCT_DESIGN.md](docs/PRODUCT_DESIGN.md) and [docs/PLAN.md](docs/PLAN.md).
 
 - **Team workflow:** eight role skills under [`skills/`](skills/) (`lead`, `architect`, `structural`, `mep`, `fire-accessibility`, `bim-coordinator`, `quantity-surveyor`, and an independent `checker` that never reviews its own work).
 - **No Autodesk content shipped:** add-ins use families, blocks, and templates already loaded in the user's project.

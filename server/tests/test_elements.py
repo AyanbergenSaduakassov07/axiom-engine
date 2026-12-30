@@ -154,3 +154,19 @@ def test_parallel_only_axes_still_export(names):
     assert not schema_errors(building)
     # IfcGrid needs two axis families, so a lone axis cannot be written
     assert len(building.model.by_type("IfcGrid")) == (len(names) > 1)
+
+
+def test_saved_top_level_stair_does_not_block_other_edits() -> None:
+    saved = {
+        "elements": {
+            "L1": {"type": "level", "height": 3.0},
+            "s": {"type": "stair", "level": "L1", "start": [1, 2], "end": [5.8, 2], "width": 1.2},
+        }
+    }
+    wall = {"op": "wall.create", "id": "w", "level": "L1", "start": [0, 0], "end": [4, 0]}
+    assert "w" in apply(saved, [wall])["elements"]
+    with pytest.raises(OperationError, match="needs an existing level above"):
+        apply(saved, [{**wall, "op": "stair.create", "id": "s2", "start": [1, 3], "end": [5.8, 3]}])
+    moved = {**wall, "op": "stair.create", "id": "s", "start": [1, 3], "end": [5.8, 3]}
+    with pytest.raises(OperationError, match="needs an existing level above"):
+        apply(saved, [{"op": "element.delete", "id": "s"}, moved])

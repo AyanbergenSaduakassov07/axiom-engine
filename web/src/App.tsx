@@ -139,6 +139,8 @@ export default function App() {
     if (drawing.current) return setError('Still saving the last element; click again.')
     drawing.current = true
     const operations = levels.length || !String(operation.op).match(/^(wall|column|beam|stair)/) ? [operation] : [{ op: 'level.create', id: 'L1' }, operation]
+    // A stair needs a level above its own, so add one when drawing on the top level.
+    if (operation.op === 'stair.create' && level === (levels.at(-1)?.[0] ?? 'L1')) operations.push({ op: 'level.create', id: freeLevelId(operations), height: 3 })
     run(() => request(`/projects/${project.id}/edit`, { base: project.head, operations })).then(() => (drawing.current = false))
   }
 
@@ -148,12 +150,17 @@ export default function App() {
     run(() => request(`/projects/${project.id}/edit`, { base: project.head, operations: [operation] }))
   }
 
-  const addLevel = () => {
-    const taken = new Set(Object.keys(shown.elements))
+  const freeLevelId = (pending: Record<string, unknown>[] = []) => {
+    const taken = new Set([...Object.keys(shown.elements), ...pending.map((o) => o.id)])
     let n = 1
     while (taken.has(`L${n}`)) n += 1
-    change({ op: 'level.create', id: `L${n}`, height: 3 })
-    setActiveLevel(`L${n}`)
+    return `L${n}`
+  }
+
+  const addLevel = () => {
+    const id = freeLevelId()
+    change({ op: 'level.create', id, height: 3 })
+    setActiveLevel(id)
   }
 
   const remove = () => {

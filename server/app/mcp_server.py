@@ -117,9 +117,13 @@ def create_server(store: Store) -> FastMCP:
 
     @mcp.tool
     def proposal_status(proposal_id: str) -> dict:
-        """State of a proposal: AWAITING_APPROVAL, APPLIED, REJECTED or STALE."""
+        """State, diff, author, base revision and digest of a proposal, as the server recorded them.
+
+        state: AWAITING_APPROVAL, APPLIED, REJECTED or STALE. author "agent" is shared by every
+        agent, so it does not show which agent drafted the proposal.
+        """
         p = call(store.proposal, proposal_id)
-        return {"state": p["state"], "diff": p["diff"]}
+        return {k: p[k] for k in ("state", "diff", "author", "base", "digest")}
 
     @mcp.tool
     def check_proposal(proposal_id: str, building_use: str) -> dict:

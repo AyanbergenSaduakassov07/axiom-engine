@@ -18,8 +18,19 @@ description: Procedure for working with Kazakhstan construction norm packs in Ax
 - Does **not** authorize claiming compliance with Kazakhstan regulations, engineering sign-off, or structural calculation guarantees.
 - Does **not** copy or ship Autodesk content or use GPL/AGPL tools.
 
+## Tools that exist
+Defined in `server/app/mcp_server.py`. None approves or applies.
+- `list_projects()`; `model_query(project_id)` returns `head` and the elements.
+- `propose_change(project_id, base, operations, note)` returns `proposal_id`, `state`, `diff`.
+- `draft_start(project_id, base)`, `draft_stage(draft_id, operations)`, `draft_submit(draft_id, note)`: a draft is private to the agent run that started it and is lost when its MCP server stops. `draft_submit` returns `proposal_id`, `state`, `diff`, `base`, `digest`.
+- `proposal_status(proposal_id)` returns `state`, `diff`, `author`, `base`, `digest`. `author` is `agent` for every MCP proposal, so it does not identify which agent.
+- `check_proposal(proposal_id, building_use)`: unverified Kazakh norm checks. It needs a submitted proposal, not a draft. It can return `unavailable` (report `UNKNOWN`) and gives rule IDs, not clause numbers. Rule IDs come only for `fail`, `warning` and `error`, at most 40 (`total_findings` is the real total); other results are counts only. Report `insufficient_data` as `needs input`, and `not_evaluated` as `UNKNOWN`.
+
+**Planned (not built):** storey/zone/element claims, merging drafts, clash checks, IDS checks, `norm_search`, export and schedule tools, Revit/AutoCAD connection, per-operation author lists, and any tool returning risk. Never say these ran or exist; report `UNKNOWN` or ask the human. Another agent cannot open your draft, and `model_query` shows only the applied model, so only the drafting run can inspect a pending proposal's geometry; others report `UNKNOWN`.
+
 ## Inputs
-- Project norm pack register: `standards/kz/norm-register.yaml` (`review_status: draft`, snapshot `2024-07`, source: ЕГФНТД catalogue).
+- Citation register in this repo: `knowledge/kz/register.yaml` (all entries unverified).
+- Draft register in the separate Axiom BIM checkout, not this repo: `standards/kz/norm-register.yaml` (`review_status: draft`, snapshot `2024-07`, source: ЕГФНТД catalogue).
 - Explicit project confirmation of:
   - applicable jurisdiction and active documents,
   - permission/licence to store, display, and send norm text to an AI provider,
@@ -33,7 +44,7 @@ description: Procedure for working with Kazakhstan construction norm packs in Ax
 3. **Check licensing and AI-provider permission.** Before storing, showing, quoting, or sending any norm text to an AI provider, confirm that written permission or a valid licence exists from the publisher (catalogue source: ЕГФНТД). If permission is absent or unclear, do not reproduce or transmit norm text.
 4. **Confirm a named human verifier exists.** Record whether a named qualified engineer has been assigned to verify rules against the official text. Until a rule is human-verified, label it **unverified** everywhere it appears.
 5. **Use only project register and check-engine outputs.** Do not add Kazakh norm designations, codes, years, numeric values, or clause numbers from memory. Cite only what the project norm pack and check engine explicitly return.
-6. **Run checks and report exact statuses.** When checks are executed on a proposal bound to its base revision and digest, report each result using only: `pass`, `fail`, `needs input`, or `UNKNOWN`. Any unrun check, unsupported rule, or item missing from the pack must be reported as `UNKNOWN`, never `pass`.
+6. **Run checks and report exact statuses.** Checks run only through `check_proposal`. When they are executed on a submitted proposal bound to its base revision and digest, report each result using only: `pass`, `fail`, `needs input`, or `UNKNOWN`. Any unrun check, unsupported rule, or item missing from the pack must be reported as `UNKNOWN`, never `pass`.
 7. **Keep structural calculations out of scope.** Treat load, capacity, reinforcement, and structural verification as owned by a licensed engineer, not by agents.
 8. **Carry unverified labels into review.** Ensure every result referencing `СН РК`, `СП РК`, national Eurocode editions, `Construction Code of 9 January 2026 (No. 253-VIII)`, or `СП РК 3.02-101-2012` displays its **unverified** status prominently for the human approver.
 
