@@ -9,6 +9,7 @@ from app.model import OperationError, apply, stair_steps
 
 OPS = [
     {"op": "level.create", "id": "L1", "height": 3},
+    {"op": "level.create", "id": "L2"},
     {"op": "grid.create", "id": "gA", "name": "A", "start": [0, 0], "end": [8, 0]},
     {"op": "grid.create", "id": "g1", "name": "1", "start": [0, 0], "end": [0, 6]},
     {"op": "wall.create", "id": "w", "level": "L1", "start": [0, 0], "end": [4, 0]},
@@ -21,6 +22,29 @@ OPS = [
 
 def doc(*more):
     return apply({"elements": {}}, [*OPS, *more])
+
+
+def test_stair_requires_a_level_above_its_base() -> None:
+    lower = {"op": "level.create", "id": "L0"}
+    upper = {"op": "level.create", "id": "L1"}
+    stair = {
+        "op": "stair.create",
+        "id": "s",
+        "level": "L0",
+        "start": [0, 0],
+        "end": [4.8, 0],
+    }
+    model = apply({"elements": {}}, [lower, stair, upper])
+    assert model["elements"]["s"]["level"] == "L0"
+
+    with pytest.raises(
+        OperationError, match="stair on level 'L1' needs an existing level above"
+    ):
+        apply({"elements": {}}, [lower, upper, {**stair, "level": "L1"}])
+    with pytest.raises(
+        OperationError, match="stair on level 'L0' needs an existing level above"
+    ):
+        apply(model, [{"op": "element.delete", "id": "L1"}])
 
 
 def test_stair_steps_follow_the_level_height():

@@ -122,7 +122,7 @@ class BeamCreate(Op):
 
 
 class StairCreate(Op):
-    """One straight flight from `start` (bottom) to `end` (top) climbing the level height."""
+    """One straight flight from `start` on `level` to `end` on the next level above."""
 
     op: Literal["stair.create"]
     id: Id
@@ -632,6 +632,10 @@ def _check(elements: dict[str, Any]) -> None:
     """Whole-model rules, so a later move or delete cannot leave a broken reference behind."""
     if len(elements) > MAX_ELEMENTS:
         raise OperationError(f"more than {MAX_ELEMENTS} elements")
+    # Levels stack in creation order, as in the IFC export.
+    top_level = next(
+        (eid for eid in reversed(elements) if elements[eid]["type"] == "level"), None
+    )
     for eid, el in elements.items():
         points = [el[k] for k in ("start", "end", "at") if k in el]
         if any(abs(v) > MAX_COORD for p in (*points, *el.get("points", ())) for v in p):
@@ -657,7 +661,12 @@ def _check(elements: dict[str, Any]) -> None:
                     f"'{el['wall_type']}'; change or clear the type instead"
                 )
         if el["type"] == "stair":
-            height = elements[el["level"]]["height"]
+            level = el["level"]
+            if level == top_level:
+                raise OperationError(
+                    f"'{eid}': stair on level '{level}' needs an existing level above"
+                )
+            height = elements[level]["height"]
             try:
                 stair_steps(height, math.dist(el["start"], el["end"]))
             except OperationError as exc:
