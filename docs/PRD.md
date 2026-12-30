@@ -1,21 +1,21 @@
-# PRD: Axiom Agents (v3, 2026-12-30)
+# PRD: Axiom Agents (v4, 2026-12-30)
 
-Positioning and ambition: [VISION.md](VISION.md). Order of work: [PLAN.md](PLAN.md).
+Positioning and ambition: [VISION.md](VISION.md). Product design: [PRODUCT_DESIGN.md](PRODUCT_DESIGN.md). Order of work: [PLAN.md](PLAN.md).
 
 ## Problem
 Modelling and drawing by hand is repetitive and slow. Current AI assistants work one request at a time, often inside one vendor's tool and model, and give little control over what changed.
 
 ## Product
-An agentic modelling layer for building engineers. A person describes what to build; their own agents, run by Orca, prepare the changes in a sandbox; the person sees them in 2D or 3D and approves. The project starts as **2D CAD, 3D BIM or both**, over one model. Results go to Revit and AutoCAD: IFC and DXF now, DWG and RVT later.
+An agentic modelling layer for building engineers, built as an Orca fork (**Axiom Agents**) paired with our engine outside the agents' sandbox. A person briefs a team of agents (`lead`, `architect`, `structural`, `mep`, `fire-accessibility`, `bim-coordinator`, `quantity-surveyor`, and an independent `checker`); the team writes a design basis, offers options, works in private drafts by storey or zone, merges, runs clash and norm checks, and submits one checked proposal for human approval. Results go to Revit and AutoCAD: IFC and DXF today, typed-command add-ins on Windows (and/or cloud `.rvt`) later.
 
 ## Users
 | User | Wants |
 |---|---|
-| Civil/architecture student or solo designer (no Revit needed) | A building model from a description |
-| BIM technician / coordinator (primary paying user) | Repetitive modelling and data work done, with control |
-| Engineering lead | See and approve what changed, by whom |
+| BIM technicians and small design firms in Kazakhstan (primary hypothesis — **untested**) | Repetitive modelling, checking, and quantity work done with control |
+| Civil/architecture student or solo designer (no Revit needed) | A building model from a description (IFC/DXF) |
+| Engineering lead | Written design basis, decision log, exact before/after diff, and one approval gate |
 
-Pilot market: Kazakhstan and CIS design firms. These are assumptions until tested (`DISCOVERY.md`).
+First job to validate in five interviews (**untested**): a plan or brief to a checked model with quantities. Business model hypothesis (**untested**): subscription per seat while users bring their own AI plan (requires vendors' written terms first). See [PRODUCT_DESIGN.md](PRODUCT_DESIGN.md) and `DISCOVERY.md`.
 
 ## Competitors
 See [VISION.md](VISION.md).
@@ -36,18 +36,27 @@ Stage numbers below are from the first plan and are kept as history; current ord
 | F9 | Project knowledge (standards, preferences) and attachments | 6 |
 | F10 | PDF/DXF plan to model with human review | 6 |
 | F11 | Team: members, roles, comments, review queue, audit log | 7 |
-| F12 | Live Revit add-in, then AutoCAD | 8 |
+| F12 | Live Revit add-in (adapted from `bimwright/rvt-mcp`, Apache-2.0, no code exec), then AutoCAD add-in (`puran-water/autocad-mcp`, MIT, no LISP), reached only through the engine on Windows | 8 |
 | F13 | Installer / desktop app, Axiom BIM check integration | 9 |
 
-Also required (owner, 2026-12-29): project norm packs with cited checks (`NORMS.md`), a team server with roles and review (later), and controls familiar to Revit, AutoCAD and Blender users.
+Also required (owner, 2026-12-29 / 2026-12-30):
+- Role skills under [`../skills/`](../skills/) for `lead`, `architect`, `structural`, `mep`, `fire-accessibility`, `bim-coordinator`, `quantity-surveyor`, and an independent `checker` that never reviews its own work.
+- Project norm packs per jurisdiction (register with edition/status/verifier, rules as code, IDS files, tests) with cited checks (`pass`, `fail`, `needs input`, `UNKNOWN`) per [NORMS.md](NORMS.md).
+- Team flow: brief → design basis → options → human picks → private drafts by storey/zone → merge → clash & norm checks → checker → one approval.
+- Keep Orca's design language with added Axiom panes; keep Lovecast's MIT copyright notice when forking Orca.
 
 ## Not doing
-A Revit or CAD replacement; copying Autodesk family content; engineering sign-off or code-compliance claims; reselling model usage; scanned or hand-sketch recognition as a promise.
+A Revit or AutoCAD replacement; copying or shipping Autodesk family/block/template content; GPL/AGPL tools or dependencies; arbitrary code execution (`ifc_execute`, `send_code`, LISP); engineering sign-off, structural calculations, or code-compliance claims; reselling model usage; scanned or hand-sketch recognition as a promise.
 
 ## Success
-- Stage 1: from your own Claude Code, "build a two-room house" gives a valid IFC after approval, in under 10 minutes from install.
-- Eval pass rate and unintended-change count per `EVALS.md`; zero unapproved writes.
+- Rebrand and safety gate: Orca fork builds, runs, shows no visible "Orca", and removes LGPL HEIC and Agent SDK chats.
+- Engine isolation: an agent can propose but cannot approve or apply; zero unapproved writes.
+- Team flow: one brief produces one checked proposal with design basis, decision log, independent checker report, and cited norm results (`UNKNOWN` where unrun/unsupported).
 - Pilot: an engineer repeats a real task weekly and says it saves time (measured, not guessed).
 
 ## Open questions
-Pricing; written vendor answers on subscription use in a paid product; Windows test machine; product name clearance.
+- Subscription pricing and written vendor answers on using users' own AI plans in a paid product (**untested**).
+- Product name "Axiom Agents" trademark clearance (**untested**).
+- Written permission to store, show, and send norm texts to AI providers (**untested**).
+- Who provides a Windows test machine for Revit/AutoCAD add-ins, and who verifies norm rules.
+- Repository stays private until the rebrand is complete; internal Orca identifiers stay unchanged (defaults in [PRODUCT_DESIGN.md](PRODUCT_DESIGN.md)).

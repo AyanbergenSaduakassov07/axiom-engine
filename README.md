@@ -13,7 +13,11 @@ Early prototype on one computer. Not a design tool to rely on yet ([docs/AUDIT.m
 - Draft Kazakh norm checks through the separate Axiom BIM checkout (`AXIOM_BIM_DIR`). Never a compliance result.
 
 ## Where it is going
-We are forking [Orca](https://github.com/stablyai/orca) so it runs the agents; Axiom adds the engineering layer (model, checks, norms, approval, CAD/BIM view). Choose 2D, 3D or both at project start. Nothing of this is built yet: [docs/PLAN.md](docs/PLAN.md).
+We are specializing [Orca](https://github.com/stablyai/orca) as **Axiom Agents**: one repo containing the forked app (agents, tasks, sandboxes, CAD/BIM pane, proposals, norms panel) plus our code in `axiom/engine` (outside the agents' sandbox: model, checks, approval, history), `axiom/knowledge` (role skills and norm packs), and `axiom/connectors` (Windows Revit and AutoCAD add-ins using typed commands with no arbitrary code or LISP execution). See [docs/PRODUCT_DESIGN.md](docs/PRODUCT_DESIGN.md) and [docs/PLAN.md](docs/PLAN.md).
+
+- **Team workflow:** eight role skills under [`skills/`](skills/) (`lead`, `architect`, `structural`, `mep`, `fire-accessibility`, `bim-coordinator`, `quantity-surveyor`, and an independent `checker` that never reviews its own work).
+- **No Autodesk content shipped:** add-ins use families, blocks, and templates already loaded in the user's project.
+- **Rebrand & licensing:** keep the forked repo private until the rebrand is complete; retain Lovecast's MIT copyright notice. No GPL/AGPL tools.
 
 ## Run
 ```sh
@@ -25,8 +29,10 @@ Type a request in the agent panel, or connect your own tool with the settings it
 | Read | For |
 |---|---|
 | [docs/VISION.md](docs/VISION.md) | Why, and how we position it |
+| [docs/PRODUCT_DESIGN.md](docs/PRODUCT_DESIGN.md) | Team flow, knowledge layers, Revit/AutoCAD environment, architecture, untested assumptions |
 | [docs/PRD.md](docs/PRD.md) | What and for whom |
 | [docs/PLAN.md](docs/PLAN.md) | Stages and exit tests |
+| [skills/](skills/) | Engineering role skills (`SKILL.md` for all 8 roles) |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How it fits together |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Why, including the tech stack |
 | [docs/AUDIT.md](docs/AUDIT.md) | What is missing, honestly |
