@@ -38,6 +38,7 @@ On 2026-12-29 the owner asked the agent to finalize the stack and open decisions
 | 32 | The model store and approval stay outside the agents' sandbox | Orca agents get shell access by default and could write the database |
 | 33 | A project starts as 2D, 3D or both over one element document; our editor stays | Owner asked for the choice; one document keeps one approval path |
 | 34 | 2026-12-30: fork Orca's source and build the product on it, connected to AutoCAD and Revit; write no orchestrator of our own. Supersedes 31 | Owner uses Orca and wants its behaviour unchanged. Accepted cost: merging upstream releases |
+| 35 | 2026-12-30: the fork is published as public `axiom-agents` (one snapshot commit of Orca v1.4.327); this repo is `axiom-engine` and is copied into the fork's `axiom/engine`. The Claude Agent SDK is removed from the fork; Claude runs as a terminal agent | Owner. Full upstream history was too large to push; the SDK is proprietary |
 
 Decisions 17-20 were made by the agent while building (2026-12-29); the owner can reverse them.
 

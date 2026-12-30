@@ -5,9 +5,12 @@ Connecting live AutoCAD and Revit (stage 6) needs a Windows machine with licence
 Order matters; no dates until a stage shows real speed. Direction: [VISION.md](VISION.md), decisions 29-34.
 
 ## Where it stands (2026-12-30)
-Works on one machine: ask your own agent or draw by hand, review in 2D/3D, approve, export IFC/DXF/CSV, import IFC/DXF as a proposal. 196 server tests passed and web lint was clean on 2026-12-29. CI status not checked.
 
-A live run on 2026-12-30 (Claude Haiku, low effort) built a house in under 30 s, but put the stair on the upper storey. Validation accepted it and the draft norm check did not flag it. Engineering correctness is the weakest part.
+- Published: the app (`axiom-agents`, forked from Orca, rebranded, upstream services and default full access being turned off) and the engine (this repo, `axiom-engine`).
+- Engine: 210 tests and 25 norm pack tests pass. The norm pack is unverified, and the real Axiom BIM checker was not run after the last fixes.
+- App: builds. Not launched since the rebrand, icons are placeholders, no installers.
+- In progress: removing the Claude Agent SDK from the app.
+- The engine is not yet wired into the app; that is the next stage.
 
 ## Next, in order
 | Stage | Result | Exit test |
