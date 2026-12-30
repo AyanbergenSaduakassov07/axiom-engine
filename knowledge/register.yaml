@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Norm pack register",
+  "description": "Register files use JSON-compatible YAML. An entry is unique by jurisdiction and designation. Null means unknown. An empty amendments list means none.",
+  "type": "object",
+  "required": ["entries"],
+  "additionalProperties": false,
+  "properties": {
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["designation", "edition", "amendments", "jurisdiction", "status", "verifier"],
+        "additionalProperties": false,
+        "properties": {
+          "designation": {"$ref": "#/$defs/text"},
+          "edition": {"anyOf": [{"$ref": "#/$defs/text"}, {"type": "null"}]},
+          "amendments": {"anyOf": [{"$ref": "#/$defs/amendments"}, {"type": "null"}]},
+          "jurisdiction": {"$ref": "#/$defs/text"},
+          "status": {"enum": ["unverified", "verified"]},
+          "verifier": {"anyOf": [{"$ref": "#/$defs/text"}, {"type": "null"}]}
+        },
+        "if": {"properties": {"status": {"const": "verified"}}},
+        "then": {
+          "properties": {
+            "edition": {"$ref": "#/$defs/text"},
+            "amendments": {"$ref": "#/$defs/amendments"},
+            "verifier": {"$ref": "#/$defs/text"}
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "text": {"type": "string", "pattern": "\\S"},
+    "amendments": {"type": "array", "items": {"$ref": "#/$defs/text"}}
+  }
+}
