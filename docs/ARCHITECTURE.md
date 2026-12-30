@@ -1,5 +1,15 @@
 # Architecture
 
+## Target (decisions 29-34, not built)
+```
+Our fork of Orca (agents, tasks, sandboxes, CAD/BIM view, skills)
+        | MCP: read and propose only
+Axiom server, outside the agents' sandbox: model, checks, norms, approval, revisions, export
+        | human approval only
+IFC, DXF today -> DWG, RVT, live AutoCAD and Revit later
+```
+The diagram below is what is built today. `runner.py`, `providers.py`, `quota.py` and the agent panel are replaced by Orca at stage 3.
+
 ```
 web/ (React, TypeScript, three.js): project browser, 3D and plan views, properties, approval, agent console
         | HTTP + human token
@@ -21,7 +31,7 @@ Later: runner/ (Cezar runners), coordinator (ORCHESTRATION.md), revit-cloud, rev
 The element document is the source of truth. IFC is an output (decision 17).
 
 ## Operations (typed, one schema each)
-Built: `level.create`, `wall.create|move`, `door.create`, `window.create`, `space.create`, `slab.create`, `roof.create`, `property.set`, `element.delete`. Planned: `stair.create`, `column.create`. Lengths in metres, explicit. Unknown operation or field is rejected. A new element carries a client `ref` that later operations may use.
+Built: `level.create`, `wall.create|move`, `door.create`, `window.create`, `space.create`, `slab.create`, `roof.create`, `property.set`, `element.delete`. Also built since: columns, beams, stairs, axis grid, openings, wall types, move, copy, rotate, mirror, offset and trim operations (`model.py`). Lengths in metres, explicit. Unknown operation or field is rejected. A new element carries a client `ref` that later operations may use.
 
 The same JSON drives every backend. Revit gets it through our C# command library; we do not rely on IFC import into Revit.
 
@@ -37,7 +47,7 @@ Built: `AWAITING_APPROVAL -> APPLIED` or `REJECTED | STALE`. Remote backends add
 ## Launch mode
 The sidecar starts the user's installed CLI with only Axiom's MCP server (`--tools ""`, `--strict-mcp-config` for Claude), normalises events, and reports `unknown` where a provider exposes nothing. Curated child environment (no inherited secrets).
 
-## Multi-agent (stage 5)
+## Multi-agent (stage 2-3)
 Full design: [ORCHESTRATION.md](ORCHESTRATION.md). Several workers feed one combined proposal.
 
 Planner creates tasks with a scope (storey, discipline). A claim is taken before writing; overlapping claims queue. Workers run in parallel only on separate scopes. A different agent reviews. Durable steps and "wait for approval" use DBOS. At most two negotiation rounds, then a human decides.

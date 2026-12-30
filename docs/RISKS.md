@@ -2,6 +2,8 @@
 
 | Risk | Response |
 |---|---|
+| Orca changes often; its plugin API is young | Spike first; set a minimum version; test each update |
+| Autodesk ships its own agent tools | Stay across tools: approval, norms, any agent |
 | Vendor terms change or forbid subscription use in a paid app | Written answers; attach mode; API-key fallback |
 | ArchiLabs or Autodesk ships the same | Compete on own-agent choice, control, local language and norms; check monthly |
 | IFC workspace is too limited to matter to Revit users | Run stage 4 early; interview before stage 5 |

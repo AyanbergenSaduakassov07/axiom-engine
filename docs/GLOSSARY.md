@@ -14,4 +14,7 @@
 | IFC | Open building model file format |
 | APS | Autodesk Platform Services, Autodesk's cloud APIs |
 | Element document | The typed list of elements that is one revision; IFC is generated from it |
+| Orca | The open-source app that runs and coordinates the agents |
+| Agentic modelling | Agents produce the model; the engineer directs, checks and approves |
+| Draft | An agent's private copy of the model, submitted as one proposal (planned) |
 | Composer | Stage 5 part that joins several agents' operations into one proposal |

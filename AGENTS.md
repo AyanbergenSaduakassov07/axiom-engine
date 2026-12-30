@@ -1,6 +1,6 @@
 # Rules for coding agents
 
-Read first: `docs/GLOSSARY.md`, `docs/ARCHITECTURE.md`, then your task in `docs/PROMPTS.md`. `docs/reference/` is background and never overrides `docs/`.
+Read first: `docs/VISION.md`, `docs/GLOSSARY.md`, `docs/ARCHITECTURE.md`, then your stage in `docs/PLAN.md`. `docs/reference/` is background and never overrides `docs/`.
 
 ## Invariants (a change that breaks one is rejected)
 1. Agents propose; only a human applies. No MCP tool approves or applies.

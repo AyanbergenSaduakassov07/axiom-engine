@@ -32,6 +32,12 @@ On 2026-12-29 the owner asked the agent to finalize the stack and open decisions
 | 26 | Providers: Claude Code, Codex (read-only sandbox), any OpenAI-compatible API, and attach mode for other MCP clients. Antigravity is attach-only | `agy` has no per-run way to limit tools |
 | 27 | The swarm plans first, then runs tasks one at a time, each approved before the next; model chosen by task complexity | Proposals are bound to a base revision, so parallel tasks would go stale |
 | 28 | Hand drawing applies immediately through the same validation and log as proposals | The human is the approver |
+| 29 | 2026-12-30: the product is an agentic modelling layer beside Revit and AutoCAD, not a replacement (`VISION.md`) | Owner |
+| 30 | Orca is the agent orchestration engine; Cezar and AgentMash are set aside. Supersedes 8, 13 and 21; replaces how 27 is carried out once stage 3 lands | Owner. Orca is MIT and already runs agents, tasks and worktrees |
+| 31 | Start with installed Orca plus our plugin, MCP server and skills, not a fork; the stage 1 spike decides | A fork means maintaining a large app that changes almost daily. Agent's recommendation |
+| 32 | The model store and approval stay outside the agents' sandbox | Orca agents get shell access by default and could write the database |
+| 33 | A project starts as 2D, 3D or both over one element document; our editor stays | Owner asked for the choice; one document keeps one approval path |
+| 34 | 2026-12-30: fork Orca's source and build the product on it, connected to AutoCAD and Revit; write no orchestrator of our own. Supersedes 31 | Owner uses Orca and wants its behaviour unchanged. Accepted cost: merging upstream releases |
 
 Decisions 17-20 were made by the agent while building (2026-12-29); the owner can reverse them.
 

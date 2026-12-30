@@ -24,6 +24,11 @@ Written by the AI that built the app, reading it as a civil engineer and as an A
 | Cannot import IFC or DXF | High for real projects | Fixed, as a proposal to review (title bar, Import). Limits: straight walls, extruded IFC bodies only (no BRep or mapped geometry); DXF goes on one new level and needs named layers; 500 changes per file |
 | Norm checks are draft rules and mostly "not evaluated" on small models | High | Open: needs model data and an engineer to verify rules |
 
+## Found in a live run, 2026-12-30
+| Finding | Severity | State |
+|---|---|---|
+| An agent put a stair on the upper storey; validation accepted it and the draft norm check did not flag it | High | Open (plan stage 2) |
+
 ## AI engineer
 | Finding | Severity | State |
 |---|---|---|

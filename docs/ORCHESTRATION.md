@@ -1,4 +1,8 @@
-# Orchestration: Cezar and AgentMash merged for building models (2026-12-29)
+# Orchestration
+
+> **2026-12-30 (decision 30):** Orca is the orchestration engine; Cezar and AgentMash are set aside. "Implemented today" and "Missing" still describe the code. In the target design below, the composer, claims and trust rules still apply to our server; the runners, scheduler and anything from Cezar or AgentMash do not.
+
+## Original design (2026-12-29)
 
 Owner instruction: merge both, fix both sets of weaknesses, target 2D and 3D modelling work.
 "Merged" means one coordinator of ours with both sets of abilities. It is not a fork of both codebases:

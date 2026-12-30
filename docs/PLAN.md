@@ -1,34 +1,34 @@
 # Plan
 
-Order matters; no dates until stage 1 shows real speed.
+Connecting live AutoCAD and Revit (stage 6) needs a Windows machine with licences; we have none yet.
 
-## Where it stands (2026-12-29)
-Works on one machine: type a request in the app (your own Claude Code or Codex) or in your terminal, review the change in 3D/2D, approve, export IFC/DXF/CSV quantities, or import IFC/DXF as a proposal. 196 server tests pass; web lint and build pass. Pushed from `agent/p0-scaffold` to `origin/main` (`AyanbergenSaduakassov07/axiom-agents`); CI status pending.
+Order matters; no dates until a stage shows real speed. Direction: [VISION.md](VISION.md), decisions 29-34.
 
-| Stage | Result | State |
-|---|---|---|
-| 0 | Repo, CI | Done, CI not run |
-| 1 | Propose, approve, view, export | Done |
-| 2 | 3D, before/after, undo | Done. Stairs, columns, 10-task eval set open |
-| 3 | Agent inside the app | Done for Claude Code. Codex open |
+## Where it stands (2026-12-30)
+Works on one machine: ask your own agent or draw by hand, review in 2D/3D, approve, export IFC/DXF/CSV, import IFC/DXF as a proposal. 196 server tests passed and web lint was clean on 2026-12-29. CI status not checked.
+
+A live run on 2026-12-30 (Claude Haiku, low effort) built a house in under 30 s, but put the stair on the upper storey. Validation accepted it and the draft norm check did not flag it. Engineering correctness is the weakest part.
 
 ## Next, in order
-| Stage | Result | Exit test | Needs |
-|---|---|---|---|
-| 2b | Eval set, stairs, columns, plan dimensions | 10 tasks pass | |
-| 4 (norms) | Axiom BIM checks on proposals (built); add the IFC data the rules need, norm pack, `norm_search` | A proposal shows pass, fail or UNKNOWN with the clause | Licence answer, a verifying engineer |
-| 5 (team) | Server, login, roles, review queue | Two people, competing changes: one wins | Hosting |
-| 6 (swarm) | Composer, claims, parallel and reviewer agents, Codex | Beats one agent on the eval set, or stays off | |
-| 7 (import) | IFC underlay, DXF export, PDF/DXF to model | A real plan becomes walls after review | Sample files |
-| 8 (Revit) | Cloud `.rvt` export, then live add-in, then AutoCAD | Model opens in Revit | Autodesk account, Windows |
-| 9 | Release | Security review, installer, pilot fixes | Vendor terms in writing |
+| Stage | Result | Exit test |
+|---|---|---|
+| 1. Fork Orca | Our own repo from a pinned Orca release, renamed, MIT notice kept; bundled LGPL HEIC parts removed; structured Claude chats (Agent SDK) and full-access defaults off | It builds and runs on this Mac and runs a worker; a sandboxed agent can propose but cannot approve or edit the model store |
+| 2. Correctness | Storey, stair, slab and roof checks; eval set; private drafts submitted as one proposal | The stair error above is rejected; no unintended changes in the eval set |
+| 3. Agents on the fork | CAD/BIM view, MCP server, skills inside the app; our own runner, providers, quota and swarm UI removed | A whole task runs in the app to one approved proposal |
+| 4. Engineering knowledge | Norm pack, `norm_search`, engineer-rule and discipline skills | A proposal shows pass, fail or UNKNOWN with the clause |
+| 5. 2D and 3D | Choice at project start; drafting tools exported to DXF | An engineer finishes a real weekly task and hands it to their CAD tool |
+| 6. Native files | DWG (converter tested in real AutoCAD), RVT through Autodesk's cloud, then live add-ins | Files open in AutoCAD and Revit without repair |
+| 7. Teams and release | Team server, roles, installer, security review | Two people, competing changes: one wins; pilot uses it on real work |
 
-Engine spike P0.5 (BIMCraft) stays deferred; check the reported file-overwrite problem first. Bonsai and FreeCAD: users open our IFC in them; a connector only if pilots ask (`research/free-modelling-tools.md`).
+Five pilot interviews (`DISCOVERY.md`) come before stage 5. Without a repeated task people would pay for, change course.
 
-Five pilot interviews come before stage 6. Without a repeated task people would pay for, change course.
+## Open owner choices (defaults in use until changed)
+| Choice | Default |
+|---|---|
+| Real `.dwg`/`.rvt` in the first release | No: DXF and IFC |
+| Agents may have a shell inside a sandbox (changes invariant 3) | Proposed yes; invariant unchanged until confirmed |
+| First target | One local user |
+| Norm text to AI providers, and who verifies rules | Unknown; rules stay labelled draft |
 
 ## Production-ready means
-All exit tests in CI; security checklist in `SECURITY.md` done; `THIRD_PARTY.md` complete; vendor terms confirmed in writing; errors logged without model content; upgrade and backup tested; one pilot team used it on real work.
-
-## Before stage 3 ships to others
-Ask Anthropic and OpenAI in writing about subscription use in a paid product. Keep API-key mode as fallback.
+All exit tests in CI; security checklist in `SECURITY.md` done; `THIRD_PARTY.md` complete; vendor terms confirmed in writing; upgrade and backup tested; one pilot team used it on real work.

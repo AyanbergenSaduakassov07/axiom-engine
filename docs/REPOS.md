@@ -28,6 +28,9 @@ Researched 2026-12-29: metadata from the GitHub API, READMEs and a few files. **
 
 Added 2026-12-29: [BIMCraft](https://github.com/IPedrax/BIMCraft) (Apache-2.0) is a candidate engine, pending spike P0.5; [acadrust](https://github.com/hakanaktt/acadrust) (MPL-2.0) is a DWG candidate. See `ALTERNATIVES.md`.
 
+## Added 2026-12-30
+[Orca](https://github.com/stablyai/orca) (MIT) is forked as the app and agent orchestrator (decision 34). Its desktop app bundles LGPL HEIC libraries: remove them from the fork. The licence grants no right to the Orca name. The Cezar and AgentMash rows above are set aside (decision 30).
+
 ## Do not use
 AGPL: xeokit, claude-squad, kan, zitadel, OpenConstructionDesign. GPL: Bonsai, pyRevit, LibreDWG, aec-model-bridge, CADAM, cadground. Non-commercial: CubiCasa-trained weights. Also: Arize Phoenix (ELv2), `claude-agent-acp` for subscription users (Agent SDK).
 

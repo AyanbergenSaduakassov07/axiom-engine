@@ -1,12 +1,19 @@
 # Axiom Agents
 
-Build building models by prompt, using your own AI agent. Nothing changes without your approval.
+**Agentic modelling for building engineers.** Your own AI agents model in 2D and 3D, you approve every change, and the result goes to the tools your office delivers in. An addition to Revit and AutoCAD, not a replacement. See [docs/VISION.md](docs/VISION.md).
 
 Part of **Axiom Studio**: Axiom BIM (IFC auditing, separate repo), **Axiom Agents** (this repo), Axiom CAD-to-BIM (later).
 
-Status: early prototype that runs on your own computer. Draw by hand in 2D, or ask an agent (Claude Code, Codex, any OpenAI-compatible API, or your own MCP client), review the change in 2D or 3D, approve, export BIM (IFC) and CAD (DXF). It is not a design tool to rely on yet: see [docs/AUDIT.md](docs/AUDIT.md). Norm checks are drafts, never a compliance result.
+## What works today
+Early prototype on one computer. Not a design tool to rely on yet ([docs/AUDIT.md](docs/AUDIT.md)).
+- Ask an agent (Claude Code, Codex, an OpenAI-compatible API, or your own MCP client) or draw by hand.
+- Review the change in 2D or 3D, approve or reject, undo, history.
+- Walls with layers, doors, windows, rooms, slabs, roofs, stairs, columns, beams, openings, axis grid.
+- Export IFC, DXF (plan, elevations, section) and CSV quantities; import IFC and DXF as a proposal.
+- Draft Kazakh norm checks through the separate Axiom BIM checkout (`AXIOM_BIM_DIR`). Never a compliance result.
 
-Norm checks need the separate Axiom BIM checkout (`AXIOM_BIM_DIR`); without it they report unavailable.
+## Where it is going
+We are forking [Orca](https://github.com/stablyai/orca) so it runs the agents; Axiom adds the engineering layer (model, checks, norms, approval, CAD/BIM view). Choose 2D, 3D or both at project start. Nothing of this is built yet: [docs/PLAN.md](docs/PLAN.md).
 
 ## Run
 ```sh
@@ -17,21 +24,20 @@ Type a request in the agent panel, or connect your own tool with the settings it
 
 | Read | For |
 |---|---|
-| [docs/AUDIT.md](docs/AUDIT.md) | What is missing, honestly |
-| [docs/NORMS.md](docs/NORMS.md) | Engineering knowledge and Kazakh and international norms |
+| [docs/VISION.md](docs/VISION.md) | Why, and how we position it |
 | [docs/PRD.md](docs/PRD.md) | What and for whom |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How it fits together |
-| [docs/ORCHESTRATION.md](docs/ORCHESTRATION.md) | Multi-agent coordinator, shared environment, tools |
-| [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | Technical requirements |
-| [docs/REPOS.md](docs/REPOS.md) | Open source we reuse, licences |
 | [docs/PLAN.md](docs/PLAN.md) | Stages and exit tests |
-| [docs/PROMPTS.md](docs/PROMPTS.md) | Build prompts for coding agents |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How it fits together |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Why, including the tech stack |
-| [docs/ALTERNATIVES.md](docs/ALTERNATIVES.md) | Open-source Revit and AutoCAD alternatives |
-| [docs/EVALS.md](docs/EVALS.md), [docs/SECURITY.md](docs/SECURITY.md), [docs/RISKS.md](docs/RISKS.md) | Quality and safety |
-| [docs/DISCOVERY.md](docs/DISCOVERY.md), [docs/DEMO.md](docs/DEMO.md) | Pilots and demo |
-| [docs/GLOSSARY.md](docs/GLOSSARY.md) | Terms |
-| `docs/reference/` | Old spec, orchestration notes, research. Background only; `docs/` above wins |
+| [docs/AUDIT.md](docs/AUDIT.md) | What is missing, honestly |
+| [docs/NORMS.md](docs/NORMS.md) | Engineering knowledge and norms |
+| [docs/SECURITY.md](docs/SECURITY.md), [docs/RISKS.md](docs/RISKS.md), [docs/EVALS.md](docs/EVALS.md) | Safety and quality |
+| [docs/REPOS.md](docs/REPOS.md), [docs/ALTERNATIVES.md](docs/ALTERNATIVES.md) | Reuse, licences, open-source CAD/BIM |
+| [docs/ORCHESTRATION.md](docs/ORCHESTRATION.md) | Current in-app agent code and the trust rules |
+| [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md), [docs/GLOSSARY.md](docs/GLOSSARY.md) | Requirements and terms |
+| [docs/DISCOVERY.md](docs/DISCOVERY.md), [docs/DEMO.md](docs/DEMO.md), [docs/PROMPTS.md](docs/PROMPTS.md), [docs/BLUEPRINT.md](docs/BLUEPRINT.md) | Pilots, demo, build prompts, screen design |
+
+`docs/reference/` is background only; `docs/` wins.
 
 ## Licence
 All rights reserved for now (see `LICENSE`). Third-party parts: `THIRD_PARTY.md`.

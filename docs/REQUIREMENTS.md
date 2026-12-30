@@ -7,6 +7,7 @@
 | Python | 3.12, uv, lockfile |
 | Node | 24 LTS, pnpm |
 | Browser | Current Chrome, Safari |
+| Orchestrator (stage 3) | Our fork of Orca, pinned to an upstream release |
 | Agents | User-installed `claude` and/or `codex`, signed in by the user; versions probed and pinned in tests |
 | Cloud Revit | Autodesk Platform Services app (payment card for identity), .NET SDK |
 | Live add-ins | Windows x64, licensed Revit/AutoCAD |

@@ -1,5 +1,7 @@
 # Build prompts
 
+> Historical (first build). New work follows the stages in `PLAN.md`; Cezar-related prompts are dropped (decision 30).
+
 One prompt per session. Paste it after opening this repo. Each assumes `AGENTS.md` is loaded. Layout: `server/`, `web/`, `runner/`, `connectors/revit/`, `evals/`, `tests/`.
 
 Status 2026-12-29 (see PLAN.md for the current order): P6 done in Python for Claude Code. P0, P1, P2, P3 done; P4 partly (plan view, no ThatOpen, no Playwright test); P0.5 deferred. Code lives in `server/app/`, not `server/engine`.
